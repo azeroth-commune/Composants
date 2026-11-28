@@ -67,7 +67,8 @@ end
 -- Elle suit les Besoins du projet affiché (un projet de passage n'entre dans aucuns Besoins, ni un projet Fini : rien). HV ouvert, elle suit aussi en
 -- direct les modifications faites dans Composants (bascule, quantités, choix de case, autre projet affiché), seulement si
 -- elle change : Auctionator déplie la liste à chaque réécriture. Pas sur les
--- changements de sacs : un achat en cours ne doit pas voir son écran sauter ; ils comptent à l'ouverture suivante.
+-- changements de sacs : un achat en cours ne doit pas voir son écran sauter ; ils comptent à l'ouverture suivante. Mais
+-- après un achat immédiat confirmé (#45, le rappel du socle plus bas) : le jeu a répondu, plus rien n'est en cours.
 ns.LISTE_AUCTIONATOR = "Besoins (Composants)"
 local derniere -- la dernière liste écrite (ses termes joints)
 function ns.pousserAuctionator(siChange)
@@ -95,6 +96,15 @@ function ns.besoinsChanges()
   if not ok then geterrorhandler()(err) end
 end
 ns.quandChange(function() ns.besoinsChanges() end) -- un projet modifié (Projet.lua, chargé avant)
+-- Un achat immédiat confirmé à l'HV (socle, #45) : il est déjà au courrier relevé, les Besoins et l'arbre se redessinent et la
+-- liste suit, seulement si elle change (un achat hors Besoins ne la réécrit pas). Pas d'attente : le socle a déjà compté.
+if AzerothCommune.QuandAchatHV then
+  AzerothCommune:QuandAchatHV(function()
+    ns.refreshNeeds()
+    ns.refreshCraftWindow()
+    ns.besoinsChanges()
+  end)
+end
 do
   local f = CreateFrame("Frame")
   f:RegisterEvent("AUCTION_HOUSE_SHOW")
