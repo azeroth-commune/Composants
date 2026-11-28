@@ -95,6 +95,15 @@ function ns.besoinsChanges()
   if not ok then geterrorhandler()(err) end
 end
 ns.quandChange(function() ns.besoinsChanges() end) -- un projet modifié (Projet.lua, chargé avant)
+-- Un achat immédiat confirmé à l'HV (socle, #45) : il est déjà au courrier relevé, les Besoins et l'arbre se redessinent et la
+-- liste suit, seulement si elle change (un achat hors Besoins ne la réécrit pas). Pas d'attente : le socle a déjà compté.
+if AzerothCommune.QuandAchatHV then
+  AzerothCommune:QuandAchatHV(function()
+    ns.refreshNeeds()
+    ns.refreshCraftWindow()
+    ns.besoinsChanges()
+  end)
+end
 do
   local f = CreateFrame("Frame")
   f:RegisterEvent("AUCTION_HOUSE_SHOW")
