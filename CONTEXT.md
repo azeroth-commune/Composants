@@ -50,8 +50,12 @@ Un projet dont un autre add-on a pris les lignes (objets et quantités) en donna
 _Avoid_: projet verrouillé, projet figé
 
 **Besoins**:
-Ce qu'il faut avoir dans les sacs pour fabriquer un projet, la vue de sa phase Réunir (petite, verticale) : une ligne par objet (avancement, Achat ou Récolte, où le trouver : banque, autres personnages), les recettes à apprendre, et avec Handshake une ligne par contrat (à recevoir) ; ses apports sont des Besoins comme les autres. La liste d'achats d'Auctionator suit les Besoins du projet affiché. Un seul projet à la fois : pas de stock partagé entre projets (la réservation des matières est mise de côté).
+Ce qu'il faut avoir dans les sacs pour fabriquer un projet, la vue de sa phase Réunir (petite, verticale) : une ligne par objet (avancement, Achat ou Récolte, où le trouver : banque, courrier, autres personnages), les recettes à apprendre, et avec Handshake une ligne par contrat (à recevoir) ; ses apports sont des Besoins comme les autres. La liste d'achats d'Auctionator suit les Besoins du projet affiché. Un seul projet à la fois : pas de stock partagé entre projets (la réservation des matières est mise de côté).
 _Avoid_: liste de courses, shopping
+
+**Au courrier**:
+Ce qui attend dans la boîte aux lettres du personnage, quelle qu'en soit la provenance (achat à l'HV, envoi d'un autre personnage, objet retourné, pièce d'un contrat) ; un achat immédiat que le jeu a confirmé y compte dès la confirmation, sans attendre d'ouvrir la boîte (une enchère placée, non : gagnée, elle compte quand on ouvre la boîte). Comme la banque, c'est un lieu où trouver une ligne des Besoins : elle n'est plus à acheter, mais pas réunie. Le courrier d'un autre personnage compte avec lui, dans « autres personnages », sans distinction de sa banque.
+_Avoid_: en route, en transit, en attente
 
 **Récolte**:
 Un objet des Besoins que le joueur compte récolter plutôt qu'acheter ; il le décide dans les Besoins, une fois pour tous ses projets, et peut revenir sur ce choix d'un clic ; sans ce choix, l'objet est à acheter. Ce n'est pas un choix de case (qui appartient à un projet).
