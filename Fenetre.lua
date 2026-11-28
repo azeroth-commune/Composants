@@ -10,7 +10,7 @@
 -- rangée à l'étage le plus profond où elle sert.
 -- Un objet est décomposé quand c'est moins cher d'après le dernier scan de l'HV ; « + » le décompose quand même,
 -- « – » l'achète tout fait (clic encore = retour au calcul). Ce choix de case appartient au projet affiché.
--- Barre sous chaque case : vert = dans tes sacs, bleu = à ta banque, violet = chez tes autres persos,
+-- Barre sous chaque case : vert = dans tes sacs, vert pâle = dans ton courrier, bleu = à ta banque, violet = chez tes autres persos,
 -- orange = à fabriquer, gris = à acheter, rouge = ni prix ni recette (pas de légende : la bulle de la case le dit).
 local _, ns = ...
 
@@ -21,7 +21,7 @@ local TOP_CONTENU = 30 -- le contenu commence sous la barre de titre du gabarit
 -- à la ligne du projet et au nom du premier artisan, l'écart entre deux bandes (28) à leur nom et à l'emplacement (haut de 16).
 local NODE_W, NODE_H, TOP, MARGIN = 190, 42, 36, 10
 local COLORS = {
-  { 0.35, 0.80, 0.45 }, { 0.35, 0.60, 1.00 }, { 0.64, 0.21, 0.93 }, -- sacs, banque, autres persos (le violet épique du jeu)
+  { 0.35, 0.80, 0.45 }, { 0.68, 0.90, 0.72 }, { 0.35, 0.60, 1.00 }, { 0.64, 0.21, 0.93 }, -- sacs, courrier (vert des sacs éclairci), banque, autres persos (le violet épique du jeu)
   fabriquer = { 0.95, 0.65, 0.25 }, buy = { 0.60, 0.60, 0.62 }, none = { 0.90, 0.30, 0.30 }, target = { 1.00, 0.82, 0.00 },
   apport = { 0.30, 0.80, 0.85 },
 }
@@ -289,7 +289,7 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- Dessin
-local function stocked(n) return n.have[1] + n.have[2] + n.have[3] end
+local function stocked(n) return n.have[1] + n.have[2] + n.have[3] + n.have[4] end
 
 local function stateColor(n)
   if n.kind == "target" then return COLORS.target end
@@ -384,7 +384,7 @@ local function newCard()
   c.barBg:SetPoint("BOTTOMLEFT", 40, 5)
   c.barBg:SetSize(NODE_W - 48, 4)
   c.seg = {}
-  for i = 1, 6 do c.seg[i] = c:CreateTexture(nil, "OVERLAY") end
+  for i = 1, 7 do c.seg[i] = c:CreateTexture(nil, "OVERLAY") end
   c:SetScript("OnEnter", function(self)
     local n = self.node
     if not n then return end
@@ -392,7 +392,7 @@ local function newCard()
     GameTooltip:SetItemByID(n.id)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(("Il en faut %d"):format(n.qty), 1, 1, 1)
-    if stocked(n) > 0 then GameTooltip:AddLine(("En stock : %d sacs, %d banque, %d autres persos"):format(n.have[1], n.have[2], n.have[3]), 0.35, 0.8, 0.45) end
+    if stocked(n) > 0 then GameTooltip:AddLine(("En stock : %d sacs, %d courrier, %d banque, %d autres persos"):format(n.have[1], n.have[2], n.have[3], n.have[4]), 0.35, 0.8, 0.45) end
     if n.made > 0 then
       GameTooltip:AddLine(("À fabriquer : %d — %s ×%d, %s"):format(n.made, n.recipe and n.recipe.name or "?", n.crafts, ns.money(n.madeCost)), 0.95, 0.65, 0.25)
       if n.who then GameTooltip:AddLine(("Par %s%s"):format(n.who, n.whoKnows and "" or " (a le métier, recette à apprendre)"), 1, 0.82, 0)
@@ -452,22 +452,22 @@ local function enCours(c, dt)
   if c.acc >= 1 then c.acc = 0; tic() end
 end
 
--- Barre : sacs, banque, autres persos, à fabriquer, à acheter (rouge si sans prix). La case de la fabrication en cours
+-- Barre : sacs, courrier, banque, autres persos, à fabriquer, à acheter (rouge si sans prix). La case de la fabrication en cours
 -- (le bouton d'action) : sa barre telle qu'au lancement, la part « à fabriquer » découpée en crans, un par fabrication.
 -- ponytail: figée au lancement, sinon le stock qui arrive dans les sacs et le compte des fabrications avanceraient deux fois.
 local function bar(c, n)
   local e = ns.fabricationEnCours and ns.fabricationEnCours()
   e = e and e.id == n.id and e or nil
   local fait = n.faites or 0 -- une ligne fabrication : ce qui est déjà fabriqué, en vert (toute verte une fois finie)
-  local parts = { n.have[1] + fait, n.have[2], n.have[3], n.made, n.need, n.apport, n.qty + fait }
+  local parts = { n.have[1] + fait, n.have[2], n.have[3], n.have[4], n.made, n.need, n.apport, n.qty + fait }
   if e then e.barre = e.barre or parts; parts = e.barre end
-  local qty = parts[7]
-  local tints = { COLORS[1], COLORS[2], COLORS[3], COLORS.fabriquer, n.unpriced and COLORS.none or COLORS.buy, COLORS.apport }
+  local qty = parts[8]
+  local tints = { COLORS[1], COLORS[2], COLORS[3], COLORS[4], COLORS.fabriquer, n.unpriced and COLORS.none or COLORS.buy, COLORS.apport }
   local left, wmax = 40, NODE_W - 48
-  for i = 1, 6 do
+  for i = 1, 7 do
     local wpx = qty > 0 and wmax * parts[i] / qty or 0
     local seg = c.seg[i]
-    if i == 4 then c.fab = left end
+    if i == 5 then c.fab = left end
     if wpx >= 1 then
       local k = tints[i]
       seg:SetColorTexture(k[1], k[2], k[3], 0.9)
@@ -938,7 +938,7 @@ end
 
 -- Les quatre options du calcul (déduire les sacs, la banque, les autres persos ; compter les recettes pas apprises) : dans la
 -- page Composants des réglages fusionnés du socle (AzerothCommune.Regrouper, reglages), plus dans la fenêtre.
-local OPTIONS = { { "bags", "Déduire mes sacs" }, { "bank", "Déduire ma banque" }, { "alts", "Déduire mes autres persos" },
+local OPTIONS = { { "bags", "Déduire mes sacs", "Compte aussi ton courrier (la boîte aux lettres)." }, { "bank", "Déduire ma banque" }, { "alts", "Déduire mes autres persos" },
   { "unlearned", "Compter les recettes pas encore apprises" } }
 local casesOptions = {}
 local function reglages(page, ancre)
@@ -960,6 +960,13 @@ local function reglages(page, ancre)
       refresh()
       ns.refreshNeeds()
     end)
+    if o[3] then -- l'infobulle de la case : ce qu'elle déduit en plus
+      cb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(o[3], 1, 1, 1, 1, true)
+      end)
+      cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
     casesOptions[o[1]] = cb
     prev = cb
   end
@@ -1081,6 +1088,7 @@ local function build()
     C_Timer.After(1, function() pending = false; refresh() end)
   end
   frame:RegisterEvent("BAG_UPDATE_DELAYED")
+  frame:RegisterEvent("MAIL_INBOX_UPDATE") -- la boîte relue par le socle : la part du courrier change
   frame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
   frame:SetScript("OnEvent", soon)
   frame:HookScript("OnShow", function() C_Timer.After(0, refresh) end) -- la largeur du défilement n'est connue qu'affichée

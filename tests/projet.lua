@@ -380,6 +380,47 @@ test("Réunir → Fabriquer quand tout est dans les sacs, pas à la banque ; Fin
     if not ok then error(err, 0) end
 end) end)
 
+-- Au courrier (CONTEXT.md) : le courrier est une réserve comme la banque ; « courrier N » en tête de « où le trouver », la part
+-- vert pâle de la ligne ; le projet reste en Réunir tant que l'objet est dans la boîte, puis passe en Fabriquer quand il est
+-- dans les sacs (le socle relit la boîte : l'objet quitte le courrier). Même montage que le test précédent.
+test("Réunir → Fabriquer : au courrier, « courrier N » et on reste en Réunir ; dans les sacs, Fabriquer", function() sansRecettes(function()
+    local moi = UnitGUID("player")
+    local sacs, courrier = {}, { [2771] = 4 }
+    local G = { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, fiche = AzerothCommuneDB.chars[moi], Lire = AzerothCommune.Lire }
+    local function items(t) local out = {} for id, n in pairs(t) do out[#out + 1] = { id = id, count = n } end return { b = { items = out } } end
+    AzerothCommune.Conteneurs = function(garder) return garder("Backpack") and items(sacs) or {} end
+    C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+    -- une lettre porte ses objets (items), comme dans le champ mail du socle
+    AzerothCommuneDB.chars[moi] = setmetatable({}, { __index = function(_, k)
+        if k == "mail" then return { { items = items(courrier).b.items } } end
+        return G.fiche and G.fiche[k]
+    end })
+    local cle
+    for k, r in pairs(AzerothCommune:Lire("base des recettes") or {}) do if r.output == 3576 then cle = k end end
+    AzerothCommune.Lire = function(self, t, ...)
+        if t == "recettes connues" then return { persos = { [moi] = { Minage = { known = { [cle] = 1 } } } } } end
+        return G.Lire(self, t, ...)
+    end
+    local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
+    local ok, err = pcall(function()
+        Composants.Ouvrir(p.id)
+        bouton("Lancer"):Click()
+        local ligne = lignesBesoins()[2771]
+        assertNotNil(ligne, "le minerai d'étain à réunir")
+        assertTrue(ligne.text:GetText():find("courrier 4", 1, true) ~= nil, "où le trouver : " .. ligne.text:GetText())
+        assertTrue(ligne.info:find("courrier 4", 1, true) ~= nil, "l'infobulle de la ligne : " .. ligne.info)
+        assertEquals("0/4", ligne.count:GetText(), "rien dans les sacs")
+        assertEquals("reunir", p.phase, "au courrier : on reste en Réunir")
+        sacs, courrier = { [2771] = 4 }, {}
+        Composants.Rafraichir()
+        assertEquals("fabriquer", p.phase, "retiré de la boîte, dans les sacs : Fabriquer")
+    end)
+    AzerothCommune.Conteneurs, C_Item.GetItemCount, AzerothCommuneDB.chars[moi] = G.Conteneurs, G.GetItemCount, G.fiche
+    AzerothCommune.Lire = G.Lire
+    if Composants.Projet(p.id) then Composants.Supprimer(p.id) end
+    if not ok then error(err, 0) end
+end) end)
+
 -- La colonne des projets (#25) : le Brouillon en tête, puis chaque projet avec sa phase ; clic = l'ouvrir dans la vue de sa
 -- phase ; clic droit = Renommer (un champ sur l'entrée) / Supprimer ; le Brouillon : Vider seulement.
 test("la colonne : le Brouillon et les projets avec leur phase ; clic ouvre, clic droit Renommer / Supprimer", function() sansRecettes(function()

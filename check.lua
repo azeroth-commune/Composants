@@ -61,20 +61,20 @@ assert(pu.how == "HV" and pu.craftable, "recette pas apprise : achetée, mais «
 pu = ns.plan(3575, 20, { market = market, by = byU, force = { [3575] = "fabriquer" } }, 0, {})
 assert(pu.how == "fabriquer" and pu.known == false, "« + » : décomposé avec la recette pas apprise")
 -- Déjà en stock : « + » possible, et forcé il fabrique au lieu de prendre le stock.
-local ps = ns.plan(3575, 1, { market = market, by = by, stock = { [3575] = { 1, 0, 0 } } }, 0, {})
+local ps = ns.plan(3575, 1, { market = market, by = by, stock = { [3575] = { 1, 0, 0, 0 } } }, 0, {})
 assert(ps.how == "stock" and ps.craftable, "en stock : « + » possible")
-ps = ns.plan(3575, 1, { market = market, by = by, stock = { [3575] = { 1, 0, 0 } }, force = { [3575] = "fabriquer" } }, 0, {})
+ps = ns.plan(3575, 1, { market = market, by = by, stock = { [3575] = { 1, 0, 0, 0 } }, force = { [3575] = "fabriquer" } }, 0, {})
 assert(ps.how == "fabriquer" and ps.have[1] == 0 and ps.parts[1].id == 2772, "forcé : fabriqué, stock non pris")
 print("Composants : acheter ou fabriquer OK")
 
 -- Stock partagé entre deux lignes (seam interne ns.plan).
 market[2772].tiers[1].price = 270
-local stock = { [2772] = { 15, 5, 0 }, [3575] = { 4, 0, 0 } } -- 20 minerais (15 sacs + 5 banque), 4 barres en sac
+local stock = { [2772] = { 15, 0, 5, 0 }, [3575] = { 4, 0, 0, 0 } } -- 20 minerais (15 sacs + 5 banque), 4 barres en sac
 local ctx = { market = market, by = by, stock = stock }
 local a = ns.plan(3575, 10, ctx, 0, {})  -- 1re ligne : 4 barres en stock, 6 à fondre avec 6 minerais du sac
 assert(a.have[1] == 4 and a.need == 6 and a.how == "fabriquer" and a.cost == 0, "barres du sac puis minerai du sac : gratuit")
 local b = ns.plan(3575, 20, ctx, 0, {})  -- 2e ligne : plus de barres ; 14 minerais restants (9 sac + 5 banque), 6 à acheter
-assert(b.have[1] == 0 and b.parts[1].have[1] == 9 and b.parts[1].have[2] == 5 and b.parts[1].need == 6, "stock partagé")
+assert(b.have[1] == 0 and b.parts[1].have[1] == 9 and b.parts[1].have[3] == 5 and b.parts[1].need == 6, "stock partagé")
 assert(b.cost == 6 * 270)
 
 -- Les cases d'un projet (Projet.lua) : une par objet, le même stock pour toutes ses lignes. Les données sont celles que
@@ -91,7 +91,12 @@ local function donnees(d) -- d.sacs / d.banque = { [id] = nombre }, d.persos = f
   AzerothCommuneMarket = { ["6942-Alliance"] = { scanned = "test", items = d.hv } }
   AzerothCommuneDB.recipes = d.recettes
   AzerothCommuneDB.chars = d.persos or {}
-  AzerothCommuneDB.chars[MOI] = { bank = sac(d.banque) }
+  -- courrier : une lettre portant les objets, avec leur id ou, comme sur le socle de main, leur seul lien
+  local lettre = d.courrier and { items = {} }
+  for id, n in pairs(d.courrier or {}) do
+    table.insert(lettre.items, d.courrierParLien and { link = "|cff1eff00|Hitem:" .. id .. "::::::::60|h[Objet]|h|r", count = n } or { id = id, count = n })
+  end
+  AzerothCommuneDB.chars[MOI] = { bank = sac(d.banque), mail = lettre and { lettre } or nil }
   commune.Conteneurs = function(garder) return garder("Backpack") and sac(d.sacs) or {} end -- mes sacs, lus à l'instant
 end
 local realContainers = commune.Conteneurs
@@ -101,7 +106,7 @@ local fer = ns.nouveauProjet({ lines = { { id = 3575, qty = 10 }, { id = 3575, q
 local arbre = ns.projetArbre(fer, { bags = true, bank = true, unlearned = true })
 local t1, ore = arbre.caseDe.T1, arbre.caseDe.I2772
 assert(t1.have[1] == 4 and t1.made == 6 and arbre.caseDe.T2.made == 20, "barres : 4 du sac, le reste à fondre")
-assert(ore.qty == 26 and ore.need == 6 and ore.have[1] == 15 and ore.have[2] == 5 and #ore.parents == 2, "minerai : une case pour les deux lignes")
+assert(ore.qty == 26 and ore.need == 6 and ore.have[1] == 15 and ore.have[3] == 5 and #ore.parents == 2, "minerai : une case pour les deux lignes")
 -- Une case retirée de l'arbre (Handshake : l'apport d'une commande) : la case entière, le projet n'en garde rien.
 arbre = ns.projetArbre(fer, { bags = true, bank = true, unlearned = true }, { [2772] = true })
 assert(arbre.caseDe.I2772.apport == 26 and arbre.caseDe.I2772.need == 0 and not fer.apports, "minerai apporté : la case entière")
@@ -117,6 +122,11 @@ assert(arbre.total == 8100 and not arbre.incomplete, "coût des 30 barres")
 assert(arbre.valeur == 30 * 300, "valeur : 30 barres au prix le plus bas de l'HV")
 -- 9 000 − 5 % = 8 550 ; dépôt 100 × 0,2 × 10 = 200 et × 20 = 400 ; 8 550 − 600 − 8 100 = −150
 assert(arbre.rapporte == -150, "rapporte : " .. tostring(arbre.rapporte))
+-- Ce que l'arbre prend au courrier se serait vendu, comme le reste du stock (#44) : le même « rapporte » que pris aux sacs.
+local recettesFer, parSacs = AzerothCommuneDB.recipes, ns.projetArbre(fer, { bags = true, unlearned = true }).rapporte
+donnees({ hv = market, recettes = recettesFer, courrier = { [2772] = 15, [3575] = 4 }, banque = { [2772] = 5 } })
+local parCourrier = ns.projetArbre(fer, { bags = true, unlearned = true }).rapporte
+assert(parSacs and parSacs ~= arbre.rapporte and parCourrier == parSacs, "valeur à l'HV : le courrier pris compte comme les sacs : " .. tostring(parCourrier) .. " / " .. tostring(parSacs))
 -- Coût incomplet (un composant sans prix ni recette) : la valeur seule, rien de rapporté.
 donnees({ hv = { [3575] = market[3575] }, recettes = { [3307] = { name = "Fonte du fer", output = 3575, reagents = { { id = 2772, qty = 1 } } } } })
 local inc = ns.nouveauProjet({ lines = { { id = 3575, qty = 1 } } })
@@ -149,8 +159,28 @@ do
   -- À la banque seulement : rien à acheter (on sait où le trouver), mais pas réuni.
   donnees({ hv = market, recettes = {}, banque = { [3575] = 10 } })
   local r = besoin(ns.besoinsArbre(pa, OPT), 3575)
-  assert(r.need == 0 and r.have[1] == 0 and r.have[2] == 10, "à la banque : où le trouver")
+  assert(r.need == 0 and r.have[1] == 0 and r.have[3] == 10, "à la banque : où le trouver")
   assert(not ns.toutReuni(pa, OPT), "à la banque : pas réuni")
+  -- Au courrier (CONTEXT.md) : une réserve comme la banque, entre les sacs et la banque ; rien à acheter, mais pas réuni.
+  for _, parLien in ipairs({ false, true }) do
+    donnees({ hv = market, recettes = {}, courrier = { [3575] = 10 }, courrierParLien = parLien })
+    r = besoin(ns.besoinsArbre(pa, OPT), 3575)
+    assert(r.need == 0 and r.have[1] == 0 and r.have[2] == 10 and r.have[3] == 0, "au courrier : où le trouver (lien : " .. tostring(parLien) .. ")")
+    assert(not ns.toutReuni(pa, OPT), "au courrier : pas réuni")
+  end
+  -- Mon courrier suit « Déduire mes sacs » ; « Déduire ma banque » ne le touche pas ; les Besoins le comptent toujours.
+  donnees({ hv = market, recettes = {}, courrier = { [3575] = 10 } })
+  assert(ns.projetArbre(pa, { bags = true }).roots[1].have[2] == 10, "déduire mes sacs : le courrier est déduit")
+  assert(ns.projetArbre(pa, { bank = true }).roots[1].need == 10, "déduire ma banque : le courrier n'est pas touché")
+  assert(besoin(ns.besoinsArbre(pa, { bank = false }), 3575).have[2] == 10, "les Besoins comptent le courrier, options décochées")
+  -- Le courrier d'un reroll compte dans « autres persos ».
+  donnees({ hv = market, recettes = {}, persos = { ALT_COURRIER = { mail = { { items = { { id = 3575, count = 7 } } } } } } })
+  r = besoin(ns.besoinsArbre(pa, OPT), 3575)
+  assert(r.have[2] == 0 and r.have[4] == 7 and r.need == 3, "courrier d'un autre perso : autres persos")
+  -- Retiré de la boîte : le socle relit le courrier (MAIL_INBOX_UPDATE), l'objet est dans les sacs, compté une fois.
+  donnees({ hv = market, recettes = {}, sacs = { [3575] = 10 } })
+  r = besoin(ns.besoinsArbre(pa, OPT), 3575)
+  assert(r.have[1] == 10 and r.have[2] == 0 and ns.toutReuni(pa, OPT), "retiré du courrier : dans les sacs, une seule fois")
   -- « Déduire mes sacs » décoché : pour réunir, les sacs comptent quand même.
   donnees({ hv = market, recettes = {}, sacs = { [3575] = 10 } })
   assert(ns.toutReuni(pa, { bags = false }), "les sacs comptent toujours pour réunir")
@@ -583,15 +613,15 @@ AzerothCommuneItems.items = { [7963] = { name = "Claymore en mithril", link = li
   [3858] = { name = "Minerai de mithril" }, [7989] = { name = "Plans : Claymore en mithril" } }
 -- Besoins : composants pas fabriqués avec ce qu'on a ; recette pas apprise -> l'objet « Plans : … ».
 local res = { cases = {
-  { id = 7963, kind = "target", qty = 1, made = 1, need = 0, have = { 0, 0, 0 }, unknown = true, recipe = { name = "Claymore en mithril" } },
-  { id = 3858, kind = "item", qty = 36, made = 0, need = 30, cost = 3000, have = { 6, 0, 0 }, how = "HV" },
-  { id = 7920, kind = "item", qty = 1, made = 0, need = 0, cost = 0, have = { 1, 0, 0 } },
+  { id = 7963, kind = "target", qty = 1, made = 1, need = 0, have = { 0, 0, 0, 0 }, unknown = true, recipe = { name = "Claymore en mithril" } },
+  { id = 3858, kind = "item", qty = 36, made = 0, need = 30, cost = 3000, have = { 6, 0, 0, 0 }, how = "HV" },
+  { id = 7920, kind = "item", qty = 1, made = 0, need = 0, cost = 0, have = { 1, 0, 0, 0 } },
 }, total = 3000 }
 local rows, recipes = ns.orderNeeds(res)
 assert(#rows == 2 and rows[1].id == 3858 and rows[1].required == 36 and rows[2].need == 0, "manquants d'abord, le complet ensuite")
 assert(#recipes == 1 and recipes[1].item == 7989, "recette trouvée par son nom")
 -- Une recette de maître (aucun objet ne l'apprend) : pas d'objet, son métier ; un patron connu de la base : cet objet.
-res.cases[1] = { id = 7964, kind = "target", qty = 1, made = 1, need = 0, have = { 0, 0, 0 }, unknown = true,
+res.cases[1] = { id = 7964, kind = "target", qty = 1, made = 1, need = 0, have = { 0, 0, 0, 0 }, unknown = true,
   recipe = { name = "Pierre à aiguiser solide", profession = "Forge" } }
 rows, recipes = ns.orderNeeds(res)
 assert(#recipes == 1 and recipes[1].item == nil and recipes[1].metier == "Forge", "recette de maître : pas d'objet")
@@ -615,7 +645,7 @@ AzerothCommuneDB.recipes = { [1] = { name = "Fonte du bronze", output = 2841, re
 AzerothCommuneMarket = { ["6942-Alliance"] = { scanned = "hier", items = { [2840] = { tiers = { { price = 50, qty = 99 } } } } } }
 local bronze = ns.nouveauProjet({ lines = { { id = 2841, qty = 6 } } })
 local arbreAlts = ns.projetArbre(bronze, { alts = true, unlearned = true })
-assert(arbreAlts.caseDe.I2840.have[3] == 4 and arbreAlts.caseDe.I2840.need == 2, "sacs d'un autre perso déduits")
+assert(arbreAlts.caseDe.I2840.have[4] == 4 and arbreAlts.caseDe.I2840.need == 2, "sacs d'un autre perso déduits")
 assert(ns.texteHV() == "HV du hier", "la date du scan du socle")
 AzerothCommuneDB.chars = {}
 aucunReleve("recettes connues")
@@ -653,7 +683,7 @@ AzerothCommuneDB.chars[GMOI].bank = { Bank = { items = { { id = 2770, count = 3 
 local cuivre = ns.nouveauProjet({ lines = { { id = 2840, qty = 10 } } })
 local arbreSeul = ns.projetArbre(cuivre, { bags = true, bank = true, alts = true })
 local minerai = arbreSeul.caseDe.I2770
-assert(minerai.have[1] == 2 and minerai.have[2] == 3 and minerai.have[3] == 0 and minerai.need == 5, "sacs et banque du perso, pas d'autres persos")
+assert(minerai.have[1] == 2 and minerai.have[3] == 3 and minerai.have[4] == 0 and minerai.need == 5, "sacs et banque du perso, pas d'autres persos")
 -- HV : ni scan du socle ni fournisseur, rien à acheter ; la fenêtre dit comment l'avoir.
 assert(minerai.unpriced and ns.market() == nil, "pas de prix de l'HV")
 assert(ns.texteHV() == "HV jamais scanné : ouvre l'hôtel des ventes", "HV : " .. ns.texteHV())
@@ -850,7 +880,7 @@ do
   local b = ns.besoinsArbre(p, { bags = true, alts = true, unlearned = true })
   local poussiere = besoin(b, 10940)
   assert(not besoin(b, 2841), "la barre fabriquée : rien à réunir")
-  assert(poussiere and poussiere.required == 3 and poussiere.have[1] == 1 and poussiere.have[3] == 1 and poussiere.need == 1,
+  assert(poussiere and poussiere.required == 3 and poussiere.have[1] == 1 and poussiere.have[4] == 1 and poussiere.need == 1,
     "la poussière : 1 en sac, 1 chez un autre perso, 1 à acheter")
   assert(besoin(b, 2770).required == 5 and besoin(b, 3576).required == 5, "le minerai de cuivre et l'étain")
   -- Les fabrications faites (ns.compterFabrication, sur UNIT_SPELLCAST_SUCCEEDED) : seulement un projet lancé ; chacune pour
