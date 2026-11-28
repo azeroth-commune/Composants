@@ -279,12 +279,12 @@ do
   assert(ecritures == avant + 1 and listes["Besoins (Composants)"][1]:find(";4$"), "achat de 2 : la quantité baisse")
   achat(999, 5) -- hors Besoins : la liste ne change pas
   assert(ecritures == avant + 1, "achat hors Besoins : liste non réécrite")
-  achat(3575, 4)
-  assert(ecritures == avant + 2 and #listes["Besoins (Composants)"] == 0, "ligne couverte : elle sort de la liste")
   AuctionHouseFrame = nil
-  achat(3575, 1)
-  assert(ecritures == avant + 2, "HV fermé : rien d'écrit")
+  achat(3575, 1) -- 3 à acheter : la liste aurait changé
+  assert(ecritures == avant + 1, "HV fermé : rien d'écrit")
   AuctionHouseFrame = { IsShown = function() return true end }
+  achat(3575, 3)
+  assert(ecritures == avant + 2 and #listes["Besoins (Composants)"] == 0, "ligne couverte : elle sort de la liste")
   ns.ouvrirProjet(autre.id); ns.supprimerProjet()
   AuctionHouseFrame = nil
   Auctionator, AzerothCommuneItems.items[3575], ComposantsDB.recolte = nil, nil, nil

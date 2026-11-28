@@ -67,7 +67,8 @@ end
 -- Elle suit les Besoins du projet affiché (un projet de passage n'entre dans aucuns Besoins, ni un projet Fini : rien). HV ouvert, elle suit aussi en
 -- direct les modifications faites dans Composants (bascule, quantités, choix de case, autre projet affiché), seulement si
 -- elle change : Auctionator déplie la liste à chaque réécriture. Pas sur les
--- changements de sacs : un achat en cours ne doit pas voir son écran sauter ; ils comptent à l'ouverture suivante.
+-- changements de sacs : un achat en cours ne doit pas voir son écran sauter ; ils comptent à l'ouverture suivante. Mais
+-- après un achat immédiat confirmé (#45, le rappel du socle plus bas) : le jeu a répondu, plus rien n'est en cours.
 ns.LISTE_AUCTIONATOR = "Besoins (Composants)"
 local derniere -- la dernière liste écrite (ses termes joints)
 function ns.pousserAuctionator(siChange)
