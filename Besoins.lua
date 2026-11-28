@@ -303,7 +303,7 @@ end
 -- Où trouver ce qui n'est pas dans les sacs : « courrier 20 · banque 3 · autres persos 2 », en couleur de leur part de la barre.
 local function ouTrouver(r)
   local t = {}
-  if r.have[2] > 0 then t[#t + 1] = ("|cffadd9b8courrier %d|r"):format(r.have[2]) end
+  if r.have[2] > 0 then t[#t + 1] = ("|cffade6b8courrier %d|r"):format(r.have[2]) end
   if r.have[3] > 0 then t[#t + 1] = ("|cff5999ffbanque %d|r"):format(r.have[3]) end
   if r.have[4] > 0 then t[#t + 1] = ("|cffa335eeautres persos %d|r"):format(r.have[4]) end
   return #t > 0 and table.concat(t, " · ") or nil

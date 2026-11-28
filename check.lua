@@ -122,6 +122,11 @@ assert(arbre.total == 8100 and not arbre.incomplete, "coût des 30 barres")
 assert(arbre.valeur == 30 * 300, "valeur : 30 barres au prix le plus bas de l'HV")
 -- 9 000 − 5 % = 8 550 ; dépôt 100 × 0,2 × 10 = 200 et × 20 = 400 ; 8 550 − 600 − 8 100 = −150
 assert(arbre.rapporte == -150, "rapporte : " .. tostring(arbre.rapporte))
+-- Ce que l'arbre prend au courrier se serait vendu, comme le reste du stock (#44) : le même « rapporte » que pris aux sacs.
+local recettesFer, parSacs = AzerothCommuneDB.recipes, ns.projetArbre(fer, { bags = true, unlearned = true }).rapporte
+donnees({ hv = market, recettes = recettesFer, courrier = { [2772] = 15, [3575] = 4 }, banque = { [2772] = 5 } })
+local parCourrier = ns.projetArbre(fer, { bags = true, unlearned = true }).rapporte
+assert(parSacs and parSacs ~= arbre.rapporte and parCourrier == parSacs, "valeur à l'HV : le courrier pris compte comme les sacs : " .. tostring(parCourrier) .. " / " .. tostring(parSacs))
 -- Coût incomplet (un composant sans prix ni recette) : la valeur seule, rien de rapporté.
 donnees({ hv = { [3575] = market[3575] }, recettes = { [3307] = { name = "Fonte du fer", output = 3575, reagents = { { id = 2772, qty = 1 } } } } })
 local inc = ns.nouveauProjet({ lines = { { id = 3575, qty = 1 } } })

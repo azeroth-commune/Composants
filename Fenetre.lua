@@ -1088,6 +1088,7 @@ local function build()
     C_Timer.After(1, function() pending = false; refresh() end)
   end
   frame:RegisterEvent("BAG_UPDATE_DELAYED")
+  frame:RegisterEvent("MAIL_INBOX_UPDATE") -- la boîte relue par le socle : la part du courrier change
   frame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
   frame:SetScript("OnEvent", soon)
   frame:HookScript("OnShow", function() C_Timer.After(0, refresh) end) -- la largeur du défilement n'est connue qu'affichée
