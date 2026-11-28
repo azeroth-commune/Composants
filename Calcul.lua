@@ -76,12 +76,12 @@ local function enBoucle(ctx, rec, id)
   return ctx.boucle[rec]
 end
 
--- Stock déductible : stock[itemID] = { sacs, banque, autres persos }. Partagé par tout l'arbre : un minerai
+-- Stock déductible : stock[itemID] = { sacs, courrier, banque, autres persos }. Partagé par tout l'arbre : un minerai
 -- pris pour une branche n'est plus disponible pour une autre.
 local function take(stock, id, qty)
-  local used, p = { 0, 0, 0 }, stock and stock[id]
+  local used, p = { 0, 0, 0, 0 }, stock and stock[id]
   if p then
-    for i = 1, 3 do
+    for i = 1, 4 do
       local n = math.min(qty, p[i])
       used[i], p[i], qty = n, p[i] - n, qty - n
     end
@@ -92,12 +92,12 @@ end
 local function copyStock(s)
   if not s then return nil end
   local c = {}
-  for id, p in pairs(s) do c[id] = { p[1], p[2], p[3] } end
+  for id, p in pairs(s) do c[id] = { p[1], p[2], p[3], p[4] } end
   return c
 end
 
 -- Le plan le moins cher pour qty objets id :
---   { id, qty, have = { sacs, banque, persos }, need = ce qu'il reste à obtenir, cost (de need),
+--   { id, qty, have = { sacs, courrier, banque, persos }, need = ce qu'il reste à obtenir, cost (de need),
 --     how = "stock"|"marchand"|"HV"|"fabriquer"|nil, recipe, crafts, parts, buy = coût d'achat de need }
 -- cost = nil : ni prix ni recette. Chaque recette essayée travaille sur sa propre copie du stock ;
 -- celle de la meilleure option est gardée. craftable = une recette existe (le « + » de la fenêtre).
@@ -122,12 +122,12 @@ function plan(id, qty, ctx, depth, path)
   -- Une case retirée de l'arbre par celui qui le demande (un apport, l'emplacement du bloc) : elle et tout ce qu'il y
   -- a dessous sortent du calcul.
   if depth > 0 and ctx.apports and ctx.apports[id] then
-    return { id = id, qty = qty, have = { 0, 0, 0 }, need = 0, cost = 0, how = "apport" }
+    return { id = id, qty = qty, have = { 0, 0, 0, 0 }, need = 0, cost = 0, how = "apport" }
   end
   -- « + » sur un objet qu'on a déjà : on le fabrique quand même, sans puiser dans le stock (pour voir son arbre).
   local canCraft = ctx.by[id] and depth < MAX_DEPTH and not path[id]
   local have, need
-  if canCraft and ctx.force and ctx.force[id] == "fabriquer" then have, need = { 0, 0, 0 }, qty
+  if canCraft and ctx.force and ctx.force[id] == "fabriquer" then have, need = { 0, 0, 0, 0 }, qty
   else have, need = take(ctx.stock, id, qty) end
   local node = { id = id, qty = qty, have = have, need = need }
   if need == 0 then node.cost, node.how, node.craftable = 0, "stock", canCraft or nil return node end
@@ -177,7 +177,7 @@ local function fabrication(key, fois, ctx)
   local total, parts, missing = 0, {}, false -- toutes faites (fois = 0, Projet.lua) : plus de composants
   if fois > 0 then total, parts, missing = composants(rec, fois, ctx, 0, id and { [id] = true } or {}) end
   local qty = fois * math.max(1, rec.r.made_min or 1)
-  return { id = id, qty = qty, have = { 0, 0, 0 }, need = qty, cost = total, how = "fabriquer", recipe = rec.r, recipeKey = key,
+  return { id = id, qty = qty, have = { 0, 0, 0, 0 }, need = qty, cost = total, how = "fabriquer", recipe = rec.r, recipeKey = key,
     known = rec.known, crafts = fois, parts = parts, incomplete = (missing or not r) or nil, craftable = true, fabrication = true }
 end
 
@@ -193,27 +193,29 @@ local function shopping(p, out)
 end
 ns.shopping = shopping
 
--- Le stock selon les options : mes sacs (lus à l'instant), ma banque (dernier passage), mes autres persos (relevés par
--- le socle).
+-- Le stock selon les options : mes sacs (lus à l'instant) et mon courrier (dernier passage à la boîte ; « Déduire mes
+-- sacs »), ma banque (dernier passage), mes autres persos (relevés par le socle, courrier compris). Une lettre a la forme
+-- d'un sac (items) ; son objet porte son id, ou à défaut son lien.
 local function buildStock(opts)
   if not (opts.bags or opts.bank or opts.alts) then return nil end
   local stock = {}
   local function add(containers, pool)
     for _, bag in pairs(containers or {}) do
       for _, it in ipairs(bag.items or {}) do
-        if it.id then
-          stock[it.id] = stock[it.id] or { 0, 0, 0 }
-          stock[it.id][pool] = stock[it.id][pool] + (it.count or 1)
+        local id = it.id or tonumber(it.link and it.link:match("item:(%d+)"))
+        if id then
+          stock[id] = stock[id] or { 0, 0, 0, 0 }
+          stock[id][pool] = stock[id][pool] + (it.count or 1)
         end
       end
     end
   end
   local me, inv = UnitGUID("player"), ns.inventaires()
-  if opts.bags then add(ns.mesSacs(), 1) end
-  if opts.bank then add(inv[me] and inv[me].bank, 2) end
+  if opts.bags then add(ns.mesSacs(), 1); add(inv[me] and inv[me].mail, 2) end
+  if opts.bank then add(inv[me] and inv[me].bank, 3) end
   if opts.alts then
     for key, c in pairs(inv) do
-      if key ~= me then add(c.bags, 3); add(c.bank, 3) end
+      if key ~= me then add(c.bags, 4); add(c.bank, 4); add(c.mail, 4) end
     end
   end
   return stock

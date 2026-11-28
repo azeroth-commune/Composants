@@ -1,7 +1,7 @@
 -- Composants, les Besoins (CONTEXT.md) : ce qu'il faut avoir dans les sacs pour fabriquer le projet affiché, la vue de sa
 -- phase Réunir ; une petite fenêtre verticale, qui prend le coin de la grande (ns.montrerVue, Fenetre.lua), le fil en haut.
 -- Chaque projet a ses Besoins et compte le stock comme s'il était seul. Une ligne avance quand l'objet arrive dans les sacs ;
--- ce qui est à la banque ou chez un autre perso dit où le trouver, sans compter comme réuni ; coche verte quand tout est
+-- ce qui est au courrier, à la banque ou chez un autre perso dit où le trouver, sans compter comme réuni ; coche verte quand tout est
 -- dans les sacs. Tout réuni (et tout ce que le fournisseur de l'emplacement attend, arrivé) : le projet passe tout seul en
 -- Fabriquer et la grande vue revient. Un bloc confié n'y est pas (ses cases et ce qui n'est fabriqué que pour lui), sauf ce
 -- que le joueur lui donne, une ligne comme les autres. En dessous, les lignes du fournisseur (l'emplacement des Besoins),
@@ -10,7 +10,7 @@
 -- d'Auctionator « Besoins (Composants) » (#18), celle du projet affiché.
 local _, ns = ...
 
--- L'arbre des Besoins de p : options du calcul (réglages, ou opts), les cases fournies (l'emplacement du bloc) ; les sacs, la banque et les
+-- L'arbre des Besoins de p : options du calcul (réglages, ou opts), les cases fournies (l'emplacement du bloc) ; les sacs, le courrier, la banque et les
 -- autres persos y comptent toujours, options décochées ou non (réunir, c'est les avoir dans les sacs ; la banque et les
 -- autres persos disent où les trouver, plutôt que « à acheter »). res.horsBesoins = la part confiée (ns.partConfiee) :
 -- ni dans les Besoins, ni dans ce qu'il reste à acheter.
@@ -23,7 +23,7 @@ function ns.besoinsArbre(p, opts)
   return res
 end
 
--- Réuni (Phase, CONTEXT.md) : chaque ligne des Besoins est dans les sacs (la banque et les autres persos ne comptent pas),
+-- Réuni (Phase, CONTEXT.md) : chaque ligne des Besoins est dans les sacs (le courrier, la banque et les autres persos ne comptent pas),
 -- aucune recette n'est à apprendre (il faut l'avoir pour fabriquer, comme les composants), sauf celle dont le patron est
 -- dans les sacs (elle s'apprend au premier bouton de Fabriquer), et ce que le fournisseur de
 -- l'emplacement a pris en charge est arrivé (ns.closEmplacement). C'est la condition de Réunir → Fabriquer
@@ -137,11 +137,11 @@ function ns.orderNeeds(res)
     if required > 0 and (n.apport or 0) == 0 and not hors[n] then
       local r = rowOf[n.id]
       if not r then
-        r = { id = n.id, required = 0, have = { 0, 0, 0 }, need = 0, cost = 0 }
+        r = { id = n.id, required = 0, have = { 0, 0, 0, 0 }, need = 0, cost = 0 }
         rowOf[n.id], rows[#rows + 1] = r, r
       end
       r.required, r.need, r.cost = r.required + required, r.need + n.need, r.cost + (n.cost or 0)
-      for i = 1, 3 do r.have[i] = r.have[i] + n.have[i] end
+      for i = 1, 4 do r.have[i] = r.have[i] + n.have[i] end
       r.unpriced, r.how = r.unpriced or n.unpriced, n.how or r.how
     end
     if n.made > 0 and n.unknown and n.recipe and not seen[n.recipe.name] and not hors[n] then
@@ -161,7 +161,8 @@ end
 local W, ROW = 420, 28 -- 420 : la place de la bascule « Achat » / « Récolte »
 local H = 320 -- taille de départ et minimum : l'en-tête et une huitaine de lignes ; plus, la liste défile, ou on agrandit
 local LARGE = W - 50 -- largeur d'une ligne à la taille de départ, la barre de défilement à droite
-local COLORS = { { 0.35, 0.80, 0.45 }, { 0.35, 0.60, 1.00 }, { 0.64, 0.21, 0.93 } } -- sacs, banque, autres persos
+-- sacs, courrier (le vert des sacs éclairci de moitié), banque, autres persos
+local COLORS = { { 0.35, 0.80, 0.45 }, { 0.68, 0.90, 0.72 }, { 0.35, 0.60, 1.00 }, { 0.64, 0.21, 0.93 } }
 local READY = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14|t"
 local frame, rows, used = nil, {}, 0
 
@@ -200,7 +201,7 @@ local function newRow()
   r.bg:SetPoint("BOTTOMRIGHT", 0, 4)
   r.bg:SetHeight(4)
   r.seg = {}
-  for i = 1, 4 do r.seg[i] = r:CreateTexture(nil, "OVERLAY") end
+  for i = 1, 5 do r.seg[i] = r:CreateTexture(nil, "OVERLAY") end
   r:SetScript("OnEnter", function(self)
     if not self.itemID then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -251,9 +252,9 @@ local function line(icon, text, count, itemID, info, have, required, missingColo
   r.count:ClearAllPoints(); r.count:SetPoint("TOPRIGHT", 0, -4)
   r.text:SetPoint("RIGHT", -90, 0)
   local left, wmax = 26, frame.large - 26
-  local parts = have and { have[1], have[2], have[3], math.max(0, required - have[1] - have[2] - have[3]) } or {}
+  local parts = have and { have[1], have[2], have[3], have[4], math.max(0, required - have[1] - have[2] - have[3] - have[4]) } or {}
   r.bg:SetShown(have ~= nil)
-  for i = 1, 4 do
+  for i = 1, 5 do
     local wpx = have and required > 0 and wmax * parts[i] / required or 0
     local seg = r.seg[i]
     if wpx >= 1 then
@@ -289,7 +290,7 @@ local function title(text)
   r:SetPoint("TOPLEFT", 14, -frame.y)
   r:SetWidth(frame.large)
   r.icon:Hide(); r.bg:Hide()
-  for i = 1, 4 do r.seg[i]:Hide() end
+  for i = 1, 5 do r.seg[i]:Hide() end
   r.text:SetText("|cffffd100" .. text .. "|r")
   r.count:SetText("")
   r.itemID = nil
@@ -299,11 +300,12 @@ local function title(text)
   frame.y = frame.y + 22
 end
 
--- Où trouver ce qui n'est pas dans les sacs : « banque 3 · autres persos 2 », en couleur de leur part de la barre.
+-- Où trouver ce qui n'est pas dans les sacs : « courrier 20 · banque 3 · autres persos 2 », en couleur de leur part de la barre.
 local function ouTrouver(r)
   local t = {}
-  if r.have[2] > 0 then t[#t + 1] = ("|cff5999ffbanque %d|r"):format(r.have[2]) end
-  if r.have[3] > 0 then t[#t + 1] = ("|cffa335eeautres persos %d|r"):format(r.have[3]) end
+  if r.have[2] > 0 then t[#t + 1] = ("|cffadd9b8courrier %d|r"):format(r.have[2]) end
+  if r.have[3] > 0 then t[#t + 1] = ("|cff5999ffbanque %d|r"):format(r.have[3]) end
+  if r.have[4] > 0 then t[#t + 1] = ("|cffa335eeautres persos %d|r"):format(r.have[4]) end
   return #t > 0 and table.concat(t, " · ") or nil
 end
 
@@ -413,6 +415,7 @@ local function build()
     C_Timer.After(delai, function() pending = false; ns.refreshNeeds() end)
   end
   frame:RegisterEvent("BAG_UPDATE_DELAYED")
+  frame:RegisterEvent("MAIL_INBOX_UPDATE") -- un objet retiré de la boîte : il quitte le courrier (le socle relit la boîte)
   frame:RegisterEvent("TRADE_SKILL_LIST_UPDATE") -- une recette apprise : le socle la relève à l'ouverture du métier
   frame:SetScript("OnEvent", function() bientot(1) end)
   frame:HookScript("OnSizeChanged", function() bientot(0.1) end)

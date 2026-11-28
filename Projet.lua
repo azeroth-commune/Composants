@@ -304,7 +304,7 @@ local function cases(roots, choix)
   local function nodeOf(key, kind, id)
     local n = nodes[key]
     if not n then
-      n = { key = key, kind = kind, id = id, qty = 0, have = { 0, 0, 0 }, need = 0, cost = 0, made = 0, madeCost = 0, crafts = 0, apport = 0,
+      n = { key = key, kind = kind, id = id, qty = 0, have = { 0, 0, 0, 0 }, need = 0, cost = 0, made = 0, madeCost = 0, crafts = 0, apport = 0,
         parents = {}, children = {}, choix = choix[id] }
       nodes[key], list[#list + 1] = n, n
     end
@@ -322,7 +322,7 @@ local function cases(roots, choix)
   end
   local function add(n, p)
     n.qty = n.qty + p.qty
-    for i = 1, 3 do n.have[i] = n.have[i] + p.have[i] end
+    for i = 1, 4 do n.have[i] = n.have[i] + p.have[i] end
     n.craftable = n.craftable or p.craftable
     if p.how == "apport" then
       n.apport = n.apport + p.qty
@@ -539,13 +539,13 @@ function ns.venteHV(id, market)
   return l.min * (1 - PART_HV) - ns.prixRevente(id) * ((market.depot or {}).rate24 or 0.20)
 end
 
--- Ce que vaut ce que l'arbre prend dans le stock (sacs, banque, autres persos) : ce qu'on en tirerait en le vendant à l'HV
+-- Ce que vaut ce que l'arbre prend dans le stock (sacs, courrier, banque, autres persos) : ce qu'on en tirerait en le vendant à l'HV
 -- (ns.venteHV), à défaut son prix d'achat (le charbon, chez le marchand) ; nil si un objet pris n'a ni l'un ni l'autre.
 local function valeurStock(roots, market, vendors)
   local total = 0
   local function visite(n)
     local h = n.have
-    local pris = h and (h[1] + h[2] + h[3]) or 0
+    local pris = h and (h[1] + h[2] + h[3] + h[4]) or 0
     if pris > 0 and total then
       local v = ns.venteHV(n.id, market)
       v = v and v * pris or AzerothCommune:PrixAchat(n.id, pris, market and market.items, vendors)
