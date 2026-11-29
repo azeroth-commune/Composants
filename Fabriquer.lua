@@ -319,8 +319,16 @@ local function preparer(f)
   end)
   ns.refreshCraftWindow()
 end
--- L'avis de la pose, s'il est celui du projet de la fabrication f.
-local function avisDe(f) return avis and f and avis.p == f.p and avis or nil end
+-- L'avis de la pose, s'il est celui du projet de la fabrication f. « Lettre prête » ne tient que tant que la lettre du jeu
+-- porte une pièce jointe : vidée à la main, annulée ou refusée par le jeu, le bouton repropose de la préparer.
+local function avisDe(f)
+  if avis and avis.prete and GetSendMailItem then
+    local jointe
+    for i = 1, ATTACHMENTS_MAX_SEND or 12 do jointe = jointe or GetSendMailItem(i) end
+    if not jointe then avis = nil end
+  end
+  return avis and f and avis.p == f.p and avis or nil
+end
 
 local function lancer(_, souris)
   local f = tfF
@@ -431,7 +439,7 @@ local function bientot()
 end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED",
-  "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MAIL_SHOW", "MAIL_CLOSED" }) do ev:RegisterEvent(e) end
+  "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_INFO_UPDATE", "MAIL_FAILED" }) do pcall(ev.RegisterEvent, ev, e) end
 for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_STOP" }) do
   ev:RegisterUnitEvent(e, "player")
 end
