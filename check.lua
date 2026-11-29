@@ -1312,11 +1312,25 @@ do
   local emplacements = { { 2841, 20 }, { 2841, 20 }, { FLUX, 1 }, { 7, 3 }, { 9, 4 }, { 10, 1 } } -- le sac 0, à l'instant de la pose
   SendMailNameEditBox, SendMailSubjectEditBox = champ("à"), champ("sujet")
   MailFrameTab_OnClick = function(_, i) journal[#journal + 1] = "onglet " .. i end
+  -- Les sacs comme en jeu (30/11) : une part coupée au curseur garde sa pile d'origine ; lâchée dans un emplacement libre,
+  -- elle y est ; posée telle quelle dans une pièce jointe, c'est la pile ENTIÈRE qui est jointe.
+  C_Container.GetContainerNumSlots = function(sac) return sac == 0 and 8 or 0 end
   C_Container.GetContainerItemInfo = function(_, e) return emplacements[e] and { itemID = emplacements[e][1], stackCount = emplacements[e][2] } end
-  C_Container.PickupContainerItem = function(_, e) curseur = { emplacements[e][1], emplacements[e][2] } end
-  C_Container.SplitContainerItem = function(_, e, n) curseur = { emplacements[e][1], e == 5 and 4 or n } end -- la 5e : le jeu prend toute la pile
+  C_Container.PickupContainerItem = function(_, e)
+    if curseur and not emplacements[e] then -- lâcher la part dans un emplacement libre
+      emplacements[e] = { curseur[1], curseur[2] }
+      if curseur.de then emplacements[curseur.de][2] = emplacements[curseur.de][2] - curseur[2] end
+      curseur = nil
+    else
+      curseur = { emplacements[e][1], emplacements[e][2] }
+    end
+  end
+  C_Container.SplitContainerItem = function(_, e, n) curseur = { emplacements[e][1], n, de = e } end
   ClickSendMailItemButton = function(i, retire)
-    if retire then jointes[i] = nil elseif curseur and curseur[1] ~= FLUX then jointes[i], curseur = curseur, nil end -- le catalyseur : refusé
+    if retire then jointes[i] = nil
+    elseif curseur and curseur[1] ~= FLUX then -- le catalyseur : refusé
+      jointes[i], curseur = { curseur[1], curseur.de and emplacements[curseur.de][2] or curseur[2] }, nil
+    end
   end
   GetSendMailItem = function(i) if jointes[i] then return "objet", jointes[i][1], 134, jointes[i][2] end end
   CursorHasItem = function() return curseur ~= nil end
@@ -1330,14 +1344,22 @@ do
     piece(2, 2841, 12, 20), -- pile coupée
     piece(3, FLUX, 1, 1),   -- refusée par le jeu : elle reste au curseur, vidé
     piece(4, 7, 5, 5),      -- l'emplacement a changé depuis le calcul (3 au lieu de 5) : pas prise
-    piece(5, 9, 2, 4),      -- le jeu joint 4 au lieu de 2 : retirée de la lettre
+    piece(5, 9, 2, 4),      -- pile coupée : la part passe par un emplacement de sac libre
     piece(6, 10, 1, 1),     -- dans l'emplacement libre suivant
   }, ouverte, fin)
   assert(table.concat(journal, " ; ") == "onglet 2 ; à=Bélégar Dupont ; sujet=Dory", table.concat(journal, " ; "))
   local function jointe(i) return jointes[i] and jointes[i][1] .. "×" .. jointes[i][2] end
-  assert(jointe(2) == "2841×20" and jointe(3) == "2841×12" and jointe(4) == "10×1" and jointe(5) == nil and curseur == nil,
-    "pile entière, pile coupée, la dernière : " .. tostring(jointe(4)))
-  assert(rates == 3 and raison == nil, "trois pièces non jointes : " .. tostring(rates))
+  assert(jointe(2) == "2841×20" and jointe(3) == "2841×12" and jointe(4) == "9×2" and jointe(5) == "10×1" and curseur == nil,
+    "pile entière, piles coupées (jamais la pile entière), la dernière : " .. tostring(jointe(3)) .. " " .. tostring(jointe(4)))
+  assert(emplacements[2][2] == 8 and emplacements[5][2] == 2, "le reste des piles coupées est resté dans les sacs")
+  assert(rates == 2 and raison == nil, "deux pièces non jointes : " .. tostring(rates))
+  -- Sans emplacement de sac libre, une pile à couper ne part pas (et rien d'autre à sa place).
+  emplacements[9], jointes = nil, {}
+  for e = 1, 8 do emplacements[e] = emplacements[e] or { 1, 1 } end
+  emplacements[1] = { 2841, 20 }
+  ns.poserLettre("Bélégar Dupont", "Dory", { piece(1, 2841, 12, 20) }, ouverte, fin)
+  assert(rates == 1 and not next(jointes) and emplacements[1][2] == 20, "sacs pleins : la pile à couper reste entière")
+  emplacements = { { 2841, 20 }, { 2841, 20 }, { FLUX, 1 }, { 7, 3 }, { 9, 4 }, { 10, 1 } }
   -- La boîte se ferme pendant la pose, ou une nouvelle pose commence : elle s'arrête, curseur vidé, sans rappeler fin.
   local file = {}
   C_Timer.After = function(_, fn) file[#file + 1] = fn end

@@ -108,8 +108,8 @@ end
 -- ponytail: rien de ceci n'est vérifié sur Forever (le source de sa boîte aux lettres n'est pas dans l'atelier), à voir en jeu :
 --   * MailFrameTab_OnClick(nil, 2) ouvre l'onglet « Envoyer un message » ;
 --   * SendMailNameEditBox / SendMailSubjectEditBox : les champs « À : » et « Objet : » ;
---   * C_Container.SplitContainerItem(sac, emplacement, n) met n objets au curseur tout de suite, et
---     ClickSendMailItemButton(i) accepte une pile coupée (sinon : la couper d'abord vers un emplacement vide) ;
+--   * vu en jeu le 30/11 : une pile entière se joint (PickupContainerItem + ClickSendMailItemButton) ; une part coupée au
+--     curseur joint la pile ENTIÈRE : elle passe donc par un emplacement de sac libre ;
 --   * C_Container.PickupContainerItem + ClickSendMailItemButton(i) hors d'un clic matériel (ici, le PostClick du bouton) ;
 --   * GetSendMailItem(i) rend nom, objet, icône, nombre (nil pour un emplacement de pièce jointe vide) ;
 --     ClickSendMailItemButton(i, true) retire la pièce i ; CursorHasItem() dit un curseur plein ;
@@ -151,21 +151,17 @@ function ns.poserLettre(nom, sujet, pieces, ouverte, fin)
     end
     ClearCursor()
     local coupe = piece.n < piece.pile
-    local ok = pcall(function()
-      if coupe then C.SplitContainerItem(piece.sac, piece.emplacement, piece.n)
-      else C.PickupContainerItem(piece.sac, piece.emplacement) end
-      ClickSendMailItemButton(i)
-    end)
-    -- Le jeu met un moment à montrer la pièce jointe (une pile coupée attend le serveur) : regardée toutes les 0,1 s,
-    -- 1,5 s au plus (en jeu le 30/11, à 0,3 s fixe, 2 pièces sur 8 manquaient).
+    local ok = true
+    local voir
+    -- Le jeu met un moment à montrer la pièce jointe : 1,5 s au plus.
     local essais = 0
-    local function voir()
+    voir = function() -- la pièce jointe regardée toutes les 0,1 s, puis la suivante
       if monTour ~= tour or not ouverte() then return ClearCursor() end
       essais = essais + 1
       local nom, id, _, n = GetSendMailItem(i)
       if ok and not nom and essais < 15 then return C_Timer.After(0.1, voir) end
       if not ok or not nom then
-        rate(piece, not ok and "refusée par le jeu" or coupe and "pile coupée pas jointe" or "pas jointe")
+        rate(piece, not ok and "refusée par le jeu" or "pas jointe")
       elseif (id and id ~= piece.id) or (n and n ~= piece.n) then -- pas ce qu'on voulait : retirée de la lettre
         pcall(ClickSendMailItemButton, i, true)
         rate(piece, "autre quantité")
@@ -175,7 +171,46 @@ function ns.poserLettre(nom, sujet, pieces, ouverte, fin)
       ClearCursor()
       poser(k + 1)
     end
-    C_Timer.After(0.1, voir)
+    local function joindre(sac, emplacement)
+      ok = pcall(function()
+        C.PickupContainerItem(sac, emplacement)
+        ClickSendMailItemButton(i)
+      end)
+      C_Timer.After(0.1, voir)
+    end
+    if not coupe then
+      joindre(piece.sac, piece.emplacement)
+    else
+      -- Une pile à couper : Forever joint l'emplacement de sac ENTIER, même avec une part au curseur (en jeu le 30/11 : 1
+      -- objet coupé d'une pile de 3, la pièce jointe en montrait 3). La part va donc d'abord dans un emplacement de sac
+      -- libre, et c'est lui qu'on joint.
+      local vs, ve
+      for sac = 0, NUM_BAG_SLOTS or 4 do
+        for e = 1, C.GetContainerNumSlots and C.GetContainerNumSlots(sac) or 0 do
+          if not vs and not C.GetContainerItemInfo(sac, e) then vs, ve = sac, e end
+        end
+      end
+      if not vs then
+        rate(piece, "pas d'emplacement de sac libre pour couper la pile")
+        return poser(k + 1)
+      end
+      local pose = pcall(function()
+        C.SplitContainerItem(piece.sac, piece.emplacement, piece.n)
+        C.PickupContainerItem(vs, ve)
+      end)
+      local essais = 0
+      local function arrivee() -- la part est-elle dans son emplacement (le serveur répond) ? 2 s au plus
+        if monTour ~= tour or not ouverte() then return ClearCursor() end
+        essais = essais + 1
+        local p = C.GetContainerItemInfo(vs, ve)
+        if pose and p and p.itemID == piece.id and p.stackCount == piece.n and not p.isLocked then return joindre(vs, ve) end
+        if pose and essais < 20 then return C_Timer.After(0.1, arrivee) end
+        ClearCursor()
+        rate(piece, "pile pas coupée (sac spécialisé ou refus du jeu)")
+        poser(k + 1)
+      end
+      C_Timer.After(0.1, arrivee)
+    end
   end
   poser(1)
 end
