@@ -42,6 +42,10 @@ droit = tout ce que les sacs permettent, puis on passe à la suivante ; sans la 
 Jamais deux recettes sur un clic.
 _Avoid_: étape suivante, file de fabrication
 
+**Lettre du projet**:
+Ce qui part par courrier quand la Prochaine fabrication demande un métier que le personnage connecté n'a pas : ce que le reste de l'arbre prend dans ses sacs, en quantités exactes (jamais la pile entière), et les patrons des recettes du projet, pour un seul destinataire, celui de mes personnages qui a ce métier (pas forcément la recette). Le bouton d'action de Fabriquer la nomme (« Préparer la lettre pour Bélégar ») et, boîte aux lettres ouverte, remplit la lettre du jeu ; c'est le joueur qui l'envoie. Le projet ne retient pas de fabricant : le destinataire se recalcule.
+_Avoid_: transfert, expédition, fabricant
+
 **Brouillon**:
 Le projet de passage, unique et toujours là, en tête de la colonne des projets, où atterrit tout Ctrl+clic droit sur un objet : la phase Préparer de ma prochaine session. On le vide ou on en retire des lignes ; Lancer en fait un vrai projet. On n'y commande rien, et il n'entre dans aucuns Besoins.
 _Avoid_: projet temporaire, scratch
@@ -55,7 +59,7 @@ Ce qu'il faut avoir dans les sacs pour fabriquer un projet, la vue de sa phase R
 _Avoid_: liste de courses, shopping
 
 **Au courrier**:
-Ce qui attend dans la boîte aux lettres du personnage, quelle qu'en soit la provenance (achat à l'HV, envoi d'un autre personnage, objet retourné, pièce d'un contrat) ; un achat immédiat que le jeu a confirmé y compte dès la confirmation, sans attendre d'ouvrir la boîte (une enchère placée, non : gagnée, elle compte quand on ouvre la boîte). Comme la banque, c'est un lieu où trouver une ligne des Besoins : elle n'est plus à acheter, mais pas réunie. Le courrier d'un autre personnage compte avec lui, dans « autres personnages », sans distinction de sa banque.
+Ce qui attend dans la boîte aux lettres du personnage, quelle qu'en soit la provenance (achat à l'HV, envoi d'un autre personnage, objet retourné, pièce d'un contrat) ; un achat immédiat que le jeu a confirmé y compte dès la confirmation, sans attendre d'ouvrir la boîte (une enchère placée, non : gagnée, elle compte quand on ouvre la boîte) ; de même, une lettre envoyée à l'un de mes personnages compte dans son courrier dès que le jeu confirme l'envoi. Comme la banque, c'est un lieu où trouver une ligne des Besoins : elle n'est plus à acheter, mais pas réunie. Le courrier d'un autre personnage compte avec lui, dans « autres personnages », sans distinction de sa banque.
 _Avoid_: en route, en transit, en attente
 
 **Récolte**:
