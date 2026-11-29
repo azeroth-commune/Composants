@@ -25,7 +25,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
     }
     for n, fn in pairs(faux) do garde[n], T[n] = T[n], fn end
     local G = { InCombatLockdown = InCombatLockdown, Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount,
-        unlearned = ComposantsDB.options.unlearned }
+        unlearned = ComposantsDB.options.unlearned, GetProfessions = GetProfessions, GetProfessionInfo = GetProfessionInfo }
     InCombatLockdown = function() return combat end
     AzerothCommune.Conteneurs = function(garder)
         local items = {}
@@ -39,6 +39,11 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
     local function copie(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copie(v) end return c end
     local moi = UnitGUID("player")
     local fiche, lots = copie(AzerothCommuneDB.chars[moi]), copie(AzerothCommuneDB.lots)
+    -- Le personnage a le Minage (en jeu, le socle le relève dès la connexion, puis chaque minute) : sans lui, ce serait la
+    -- Lettre du projet.
+    AzerothCommuneDB.chars[moi].professions = { { name = "Minage", rank = 1, max = 75 } }
+    GetProfessions = function() return 1 end
+    GetProfessionInfo = function() return "Minage", nil, 1, 75 end
     local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
     local function fonte(n) for _ = 1, n do FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "fonte", 3304) end end
     -- La case d'un objet dans l'arbre, et une ligne de texte du dessin (la ligne du projet).
@@ -218,6 +223,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
     end)
     for n in pairs(faux) do T[n] = garde[n] end
     InCombatLockdown, AzerothCommune.Conteneurs, C_Item.GetItemCount = G.InCombatLockdown, G.Conteneurs, G.GetItemCount
+    GetProfessions, GetProfessionInfo = G.GetProfessions, G.GetProfessionInfo
     ComposantsDB.options.unlearned = G.unlearned
     AzerothCommuneDB.chars[moi], AzerothCommuneDB.lots = fiche, lots
     Composants.Supprimer(p.id)
@@ -335,6 +341,131 @@ test("une ligne fabrication compte ses fabrications faites, même lancées par l
     ComposantsDB.options.unlearned = G.unlearned
     Composants.Supprimer(p.id)
     ProfessionsFrame:Hide()
+    if ComposantsFrame then ComposantsFrame:Hide() end
+    if not ok then error(err, 0) end
+end)
+
+-- La Lettre du projet (#49) : 4 barres d'étain à fondre, 4 minerais en sac, et le personnage connecté n'a pas le Minage. Le
+-- libellé du bouton d'action suit la situation ; un clic, boîte ouverte, remplit la lettre du jeu sans l'envoyer. Les sacs
+-- et les appels du courrier sont ceux du test ; l'envoi passe par le vrai crochet du socle (SendMail, MAIL_SEND_SUCCESS).
+test("la Lettre du projet : le libellé du bouton d'action selon la situation, le clic remplit la lettre", function()
+    local moi, BEL = UnitGUID("player"), "Player-" .. AzerothCommune.Royaume() .. "-00000BE1"
+    local sacs, jointes, curseur, envois = { [2771] = 4 }, {}, nil, 0
+    local function copie(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copie(v) end return c end
+    local fiche, lots = copie(AzerothCommuneDB.chars[moi]), copie(AzerothCommuneDB.lots)
+    local function champ() local t return { SetText = function(_, x) t = x end, GetText = function() return t end } end
+    -- Les globales du test, rendues à la fin ; SendMail (crocheté par le socle) reste celui du simulateur.
+    local faux = {
+        GetProfessions = function() end, -- ni Minage ni rien : le relevé du socle ne le rend pas au personnage
+        InCombatLockdown = function() return false end,
+        SendMailNameEditBox = champ(), SendMailSubjectEditBox = champ(),
+        MailFrameTab_OnClick = function() end,
+        ClickSendMailItemButton = function(i) jointes[i], curseur = curseur, nil end,
+        GetSendMailItem = function(i) local j = jointes[i] if j then return "Minerai d'étain", 2771, 134, j end end,
+        GetSendMailItemLink = function(i) if jointes[i] then return "|cffffffff|Hitem:2771::::::::|h[Minerai d'étain]|h|r" end end,
+        CursorHasItem = function() return curseur ~= nil end,
+        ClearCursor = function() curseur = nil end,
+    }
+    local G, GC = {}, { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, C = {},
+        unlearned = ComposantsDB.options.unlearned }
+    ComposantsDB.options.unlearned = true -- la fonte entre dans l'arbre même quand personne ne la connaît
+    for n, fn in pairs(faux) do G[n], _G[n] = _G[n], fn end
+    local fauxC = {
+        GetContainerNumSlots = function(sac) return sac == 0 and 1 or 0 end,
+        GetContainerItemInfo = function() if sacs[2771] then return { itemID = 2771, stackCount = sacs[2771] } end end,
+        PickupContainerItem = function() curseur = sacs[2771] end,
+        SplitContainerItem = function(_, _, n) curseur = n end,
+    }
+    for n, fn in pairs(fauxC) do GC.C[n], C_Container[n] = C_Container[n], fn end
+    AzerothCommune.Conteneurs = function(garder)
+        return garder("Backpack") and { b = { items = { sacs[2771] and { id = 2771, count = sacs[2771] } } } } or {}
+    end
+    C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+    AzerothCommuneDB.chars[moi].professions, AzerothCommuneDB.chars[moi].recipes = {}, nil
+    local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
+    local b
+    local function maj() FireEvent("BAG_UPDATE_DELAYED"); ecouler(1) end
+    -- Le joueur clique Envoyer : la lettre du jeu part avec ses pièces jointes, le jeu confirme, les sacs se vident d'autant.
+    local function envoyer()
+        local parti = 0
+        for _, n in pairs(jointes) do parti = parti + n end
+        SendMail(SendMailNameEditBox:GetText(), SendMailSubjectEditBox:GetText(), "")
+        FireEvent("MAIL_SEND_SUCCESS")
+        jointes, sacs[2771] = {}, sacs[2771] > parti and sacs[2771] - parti or nil
+        envois = envois + 1
+        ecouler(1)
+    end
+    local ok, err = pcall(function()
+        Composants.Ouvrir(p.id)
+        ecouler(1)
+        for _, c in ipairs({ ComposantsFrame:GetChildren() }) do
+            if c:GetObjectType() == "Button" and ((c:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) == "Fabriquer" then c:Click() break end
+        end
+        ecouler(1)
+        b = ComposantsToutFabriquer
+        -- Aucun de mes personnages n'a le Minage.
+        assertEquals("Personne n'a le Minage", b:GetText())
+        assertTrue(not b:IsEnabled(), "personne : grisé")
+        -- Bélégar l'a. Boîte fermée : rien à cliquer.
+        AzerothCommuneDB.chars[BEL] = { nom = "Bélégar Dupont", errors = {}, lots = {}, recipes = { Minage = { rank = 150, known = { [3304] = true } } } }
+        maj()
+        assertEquals("À envoyer à Bélégar (boîte aux lettres)", b:GetText())
+        assertTrue(not b:IsEnabled(), "boîte fermée : grisé")
+        assertNil(b:GetAttribute("type"), "pas de macro")
+        b:Click("LeftButton")
+        ecouler(1)
+        assertNil(SendMailNameEditBox:GetText(), "boîte fermée : le clic ne fait rien")
+        -- Boîte ouverte : le clic remplit « À : », le sujet et les pièces jointes ; rien n'est envoyé.
+        FireEvent("MAIL_SHOW")
+        ecouler(1)
+        assertEquals("Préparer la lettre pour Bélégar", b:GetText())
+        assertTrue(b:IsEnabled(), "boîte ouverte : cliquable")
+        b:GetScript("OnEnter")(b)
+        local bulle = {}
+        for _, r in ipairs({ GameTooltip:GetRegions() }) do if r.GetText and r:GetText() then bulle[#bulle + 1] = r:GetText() end end
+        GameTooltip:Hide()
+        assertTrue(table.concat(bulle, "\n"):find("Lettre du projet pour Bélégar Dupont, qui a le Minage : 1 pièce jointe", 1, true) ~= nil, table.concat(bulle, " / "))
+        b:Click("LeftButton")
+        assertEquals("Lettre en préparation…", b:GetText())
+        ecouler(2)
+        assertEquals("Bélégar", SendMailNameEditBox:GetText())
+        assertEquals("Barres d'étain", SendMailSubjectEditBox:GetText())
+        assertEquals(4, jointes[1], "les 4 minerais, la pile entière")
+        assertNil(jointes[2], "une seule pièce jointe")
+        assertEquals(0, envois, "Composants n'envoie pas")
+        assertEquals("Préparer la lettre pour Bélégar", b:GetText())
+        -- Le joueur n'en laisse que 3 dans la lettre et l'envoie : il reste une pièce, la lettre suivante.
+        jointes[1] = 3
+        envoyer()
+        assertEquals("Lettre suivante pour Bélégar", b:GetText())
+        assertEquals(3, AzerothCommuneDB.chars[BEL].mail[1].items[1].count, "le socle l'a mise au courrier de Bélégar")
+        -- Boîte fermée entre-temps : à envoyer ; rouverte, la suivante se prépare et part : tout est envoyé.
+        FireEvent("MAIL_CLOSED")
+        ecouler(1)
+        assertEquals("À envoyer à Bélégar (boîte aux lettres)", b:GetText())
+        FireEvent("MAIL_SHOW")
+        ecouler(1)
+        b:Click("LeftButton")
+        ecouler(2)
+        assertEquals(1, jointes[1], "le minerai restant")
+        envoyer()
+        assertEquals("Envoyé à Bélégar", b:GetText())
+        assertTrue(not b:IsEnabled(), "envoyé : grisé")
+        -- Les pièces envoyées sont chez « autres persos » (comptés d'office par les Besoins) : rien à racheter.
+        local alts = ComposantsDB.options.alts
+        ComposantsDB.options.alts = true
+        local minerai = Composants.Arbre(p).caseDe.I2771
+        ComposantsDB.options.alts = alts
+        assertEquals(4, minerai.have[4], "les 4 minerais chez Bélégar")
+        assertEquals(0, minerai.need, "rien à racheter")
+    end)
+    FireEvent("MAIL_CLOSED")
+    for n in pairs(faux) do _G[n] = G[n] end
+    for n in pairs(fauxC) do C_Container[n] = GC.C[n] end
+    AzerothCommune.Conteneurs, C_Item.GetItemCount = GC.Conteneurs, GC.GetItemCount
+    AzerothCommuneDB.chars[moi], AzerothCommuneDB.lots, AzerothCommuneDB.chars[BEL] = fiche, lots, nil
+    ComposantsDB.options.unlearned = GC.unlearned
+    Composants.Supprimer(p.id)
     if ComposantsFrame then ComposantsFrame:Hide() end
     if not ok then error(err, 0) end
 end)

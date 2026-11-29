@@ -43,6 +43,13 @@ vos projets, ce qu'il reste à réunir. Glossaire : `CONTEXT.md`.
   ligne de chaque étape et sur celle du projet. C'est le seul endroit où l'on fabrique (plus de bouton sous la
   fenêtre de métier). Ses attributs ne changent que hors combat ; en combat il quitte la fenêtre et revient à la sortie.
   Fini : « Tout est fabriqué » s'ajoute à la ligne du projet, et le bouton devient « Clore ».
+- **Lettre du projet** : quand la prochaine fabrication demande un métier que le personnage connecté n'a pas (celles de
+  ses métiers passent d'abord), le bouton d'action nomme celui de tes personnages qui l'a, au niveau le plus haut :
+  « À envoyer à Bélégar (boîte aux lettres) », puis, boîte ouverte, « Préparer la lettre pour Bélégar ». Le clic ouvre
+  l'onglet d'envoi, écrit le destinataire (modifiable) et le sujet (le nom du projet) et joint ce que le reste de l'arbre
+  prend dans les sacs, en quantités exactes (piles coupées), plus les patrons du projet ; 12 pièces jointes par lettre,
+  « Lettre suivante pour Bélégar » s'il en reste. C'est toi qui cliques Envoyer. Ensuite « Envoyé à Bélégar » ; aucun
+  personnage n'a le métier : « Personne n'a la Forge ». Une pièce qui n'a pas pu être jointe est dite sur le bouton.
 - **Infobulle des objets** : au survol d'un objet, « Utilisé dans : <projets> » s'il entre dans l'arbre d'un projet (Brouillon
   compris) et « Fabriqué par : <persos> » si l'un de vos persos connaît une recette qui le fabrique ; rien sinon.
 - **Données propres** : `ComposantsDB` (projets et leur phase, Brouillon, Transformations, objets en Récolte, options de calcul). Rien de relevé n'y est gardé (ADR 0002 de l'atelier).
@@ -57,6 +64,7 @@ vos projets, ce qu'il reste à réunir. Glossaire : `CONTEXT.md`.
 | `Transformations.lua` | les transformations rentables des sacs : la meilleure chaîne de chaque matière, la répartition gourmande, une Fabrication par bout de chaîne |
 | `Fenetre.lua` | la grande vue (Préparer, Fabriquer, Fini) : la colonne des projets, le nom et le fil, la ligne d'ajout, l'arbre (placé et tracé par l'Arbre du socle ; ses cases, un bloc confié réduit à une case), le bouton d'action (Lancer, Clore) ; la vue de la phase ; les zones de l'emplacement du bloc ; les options du calcul dans les réglages du socle ; Ctrl+clic droit ; `/composants` |
 | `Fabriquer.lua` | la prochaine fabrication du projet affiché : le bouton d'action en Fabriquer, sa case cerclée |
+| `Lettre.lua` | la Lettre du projet : le destinataire, le contenu (découpe à 12 pièces jointes), la pose dans la lettre du jeu |
 | `Infobulle.lua` | les lignes « Utilisé dans » / « Fabriqué par » dans l'infobulle des objets |
 | `Besoins.lua` | les Besoins du projet affiché (Réunir) : réuni = dans les sacs (sans la part confiée) ; leur fenêtre, l'emplacement des Besoins, la bascule « Achat » / « Récolte », la liste d'achats d'Auctionator |
 | `API.lua` | le global `Composants` |

@@ -1164,6 +1164,141 @@ do
 end
 print("Composants : un métier à la fois OK")
 
+-- La Lettre du projet (CONTEXT.md, #49) : 4 Dory en bronze (Forge : 8 barres de bronze et 4 catalyseurs chacune) et 2 barres
+-- d'étain à fondre (Minage). Le personnage connecté a le Minage ; la Forge, Bélégar (150) et Zoé (100). Les sacs sont
+-- donnés par emplacement : { { objet, nombre }, … }.
+do
+  local function prix(pc) return { tiers = { { price = pc, qty = 999 } } } end
+  local DORY, FLUX, PATRON = 99100, 2880, 99200
+  local BEL, ZOE = "Player-6942-00000BE1", "Player-6942-0000020E"
+  local sacs
+  local function poser(emplacements, courrierBel, forge)
+    sacs = {}
+    for _, e in ipairs(emplacements) do sacs[e[1]] = (sacs[e[1]] or 0) + e[2] end
+    donnees({ hv = { [DORY] = prix(100000), [2841] = prix(1000), [3576] = prix(500), [2771] = prix(10), [FLUX] = prix(10) },
+      recettes = {
+        [99101] = { name = "Dory en bronze", output = DORY, profession = "Forge", reagents = { { id = 2841, qty = 8 }, { id = FLUX, qty = 4 } } },
+        [3304] = { name = "Fonte de l'étain", output = 3576, profession = "Minage", reagents = { { id = 2771, qty = 1 } } } },
+      sacs = sacs,
+      persos = forge ~= false and {
+        [ZOE] = { nom = "Zoé Dupont", recipes = { Forge = { rank = 100, known = {} } } },
+        [BEL] = { nom = "Bélégar Dupont", recipes = { Forge = { rank = 150, known = { [99101] = "easy" } } },
+          mail = courrierBel and { { items = courrierBel } } or nil } } or nil })
+    AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 75, known = { [3304] = true } } }
+    C_Container = {
+      GetContainerNumSlots = function(sac) return sac == 0 and #emplacements or 0 end,
+      GetContainerItemInfo = function(_, e) return { itemID = emplacements[e][1], stackCount = emplacements[e][2] } end,
+    }
+  end
+  C_TradeSkillUI = { GetRecipeInfo = function() return { learned = true } end, GetCraftableCount = function() return 1 end,
+    GetRecipeRequirements = function() return {} end }
+  C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+  local C, T = ns.texteBouton, ns.texteToutFabriquer
+  local function pieces(l) -- « objet×nombre/pile » de chaque pièce d'une lettre
+    local t = {}
+    for i, x in ipairs(l) do t[i] = ("%d×%d/%d"):format(x.id, x.n, x.pile) end
+    return table.concat(t, " ")
+  end
+  -- Deux métiers : la Forge vient d'abord dans l'ordre de l'arbre, mais la fonte, du métier que le personnage a, passe avant.
+  poser({ { 2841, 20 }, { 2841, 20 }, { FLUX, 20 }, { 2771, 2 } })
+  local p = Composants.NouveauProjet({ name = "Dory", lines = { { id = DORY, qty = 4 }, { id = 3576, qty = 2 } } })
+  local f = ns.prochaineDuProjet(p, nil)
+  assert(f.cle == 3304 and f.etat == "ouvrir" and C(f) == "Ouvre Minage", "le métier que j'ai d'abord : " .. C(f))
+  -- L'étain fondu : reste la Forge, que je n'ai pas. La lettre pour Bélégar (niveau le plus haut) : les quantités exactes
+  -- (32 bronzes = une pile entière et 12 coupés dans l'autre, 16 catalyseurs sur 20), sans les barres d'étain, objet du projet.
+  poser({ { 2841, 20 }, { 2841, 20 }, { FLUX, 20 }, { 3576, 2 } })
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.cle == 99101 and f.etat == "lettre" and f.a.name == "Bélégar Dupont" and not f.suivante, tostring(f.etat))
+  assert(#f.lettres == 1 and pieces(f.lettres[1]) == "2841×20/20 2841×12/20 2880×16/20", pieces(f.lettres[1]))
+  assert(f.lettres[1][2].sac == 0 and f.lettres[1][2].emplacement == 2, "la pièce dit son emplacement de sac")
+  assert(C(f, nil, true) == "Préparer la lettre pour Bélégar", C(f, nil, true))
+  assert(C(f, nil, false) == "À envoyer à Bélégar (boîte aux lettres)", C(f, nil, false))
+  assert(C(f, nil, true, "2 pièces non jointes") == "2 pièces non jointes", "ce qui n'a pas pu être joint, sur le bouton")
+  assert(T(f) == "Lettre du projet pour Bélégar Dupont, qui a la Forge : 3 pièces jointes", T(f))
+  -- Une ligne incomplète part avec ce qu'il y a (10 catalyseurs sur 16).
+  poser({ { 2841, 20 }, { 2841, 20 }, { FLUX, 10 } })
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "lettre" and pieces(f.lettres[1]) == "2841×20/20 2841×12/20 2880×10/10", pieces(f.lettres[1]))
+  -- Le patron d'une recette du projet, dans les sacs : joint, pas « Apprendre » (je n'ai pas la Forge), même si personne
+  -- ne connaît encore la recette.
+  poser({ { 2841, 32 }, { FLUX, 16 }, { PATRON, 1 } })
+  AzerothCommuneDB.chars[BEL].recipes.Forge.known = {}
+  ns.db().options.unlearned = true
+  local rb = AzerothCommune:Lire("base des recettes")
+  rb[99101].patron = PATRON
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "lettre" and pieces(f.lettres[1]) == "2841×32/32 2880×16/16 99200×1/1", f.etat .. " " .. tostring(f.lettres and #f.lettres))
+  rb[99101].patron, ns.db().options.unlearned = nil, nil
+  -- Une lettre partie (20 bronzes au courrier de Bélégar, mis par le socle à l'envoi), il reste des pièces : la suivante.
+  poser({ { 2841, 12 }, { FLUX, 16 } }, { { id = 2841, count = 20 } })
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "lettre" and f.suivante and pieces(f.lettres[1]) == "2841×12/12 2880×16/16", pieces(f.lettres[1]))
+  assert(C(f, nil, true) == "Lettre suivante pour Bélégar", C(f, nil, true))
+  -- Tout est parti : plus rien du projet dans les sacs, et rien à racheter (les pièces sont chez « autres persos »).
+  poser({ { 3576, 2 } }, { { id = 2841, count = 32 }, { id = FLUX, count = 16 } })
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "envoye" and C(f, nil, true) == "Envoyé à Bélégar" and C(f) == "Envoyé à Bélégar", f.etat)
+  local besoins = ns.besoinsArbre(p)
+  assert(besoins.caseDe.I2841.need == 0 and besoins.caseDe.I2841.have[4] == 32 and besoins.caseDe["I" .. FLUX].need == 0, "envoyé : rien à racheter")
+  -- Rien dans les sacs ni chez lui : comme avant, ce qui manque.
+  poser({})
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "manque" and C(f):find("^Il manque "), C(f))
+  -- Aucun de mes personnages n'a la Forge (la recette, que personne ne connaît, entre dans l'arbre par l'option).
+  poser({ { 2841, 32 }, { FLUX, 16 } }, nil, false)
+  ns.db().options.unlearned = true
+  f = ns.prochaineDuProjet(p, nil)
+  ns.db().options.unlearned = nil
+  assert(f.etat == "personne" and C(f, nil, true) == "Personne n'a la Forge", C(f))
+  assert(C({ etat = "personne", recette = { profession = "Alchimie" } }) == "Personne n'a l'Alchimie")
+  assert(C({ etat = "personne", recette = { profession = "Minage" } }) == "Personne n'a le Minage")
+  -- Le destinataire : le niveau le plus haut, le personnage connecté exclu ; personne : nil.
+  local D = ns.destinataireLettre
+  local artisans = { { key = "moi", ranks = { Forge = 300 } }, { key = "z", ranks = { Forge = 100 } }, { key = "b", ranks = { Forge = 150, Minage = 1 } } }
+  assert(D("Forge", artisans, "moi").key == "b" and D("Minage", artisans, "b") == nil and D("Couture", artisans, "moi") == nil)
+  -- La découpe : une quantité qui dépasse une pile prend plusieurs pièces jointes, 12 par lettre (30 objets en piles de 2,
+  -- plus une de 5 dont 2 pris : 15 pièces, 12 + 3).
+  local piles = {}
+  for i = 1, 14 do piles[i] = { sac = 1, emplacement = i, id = 7, count = 2 } end
+  piles[15] = { sac = 2, emplacement = 1, id = 7, count = 5 }
+  piles[16] = { sac = 2, emplacement = 2, id = 8, count = 9 } -- pas du projet : reste là
+  local l = ns.contenuLettre({ cases = { { kind = "item", id = 7, have = { 30, 0, 0, 0 }, made = 0 } } }, piles)
+  assert(#l == 2 and #l[1] == 12 and #l[2] == 3 and pieces({ l[2][3] }) == "7×2/5" and l[2][3].sac == 2, "découpe à 12")
+  -- La pose dans la lettre du jeu : sans ses appels, un message, jamais d'erreur.
+  local rates, raison
+  ns.poserLettre("Bélégar", "Dory", { {}, {} }, function(n, r) rates, raison = n, r end)
+  assert(rates == 2 and raison == "Lettre du jeu introuvable", tostring(raison))
+  -- Avec : « À : » et le sujet, la pile coupée ou entière au curseur puis posée, pièce après pièce ; une pièce refusée
+  -- (elle reste au curseur) est comptée et le curseur vidé ; jamais d'envoi.
+  local journal, curseur, jointes, apres = {}, nil, {}, C_Timer.After
+  local function champ(nom) return { SetText = function(_, t) journal[#journal + 1] = nom .. "=" .. t end } end
+  SendMailNameEditBox, SendMailSubjectEditBox = champ("à"), champ("sujet")
+  MailFrameTab_OnClick = function(_, i) journal[#journal + 1] = "onglet " .. i end
+  C_Container.SplitContainerItem = function(s, e, n) curseur = ("coupe %d:%d×%d"):format(s, e, n) end
+  C_Container.PickupContainerItem = function(s, e) curseur = ("pile %d:%d"):format(s, e) end
+  ClickSendMailItemButton = function(i) if curseur ~= "pile 0:3" then jointes[i], curseur = curseur, nil end end -- la 3e : refusée
+  GetSendMailItem = function(i) return jointes[i] end
+  CursorHasItem = function() return curseur ~= nil end
+  ClearCursor = function() curseur = nil end
+  SendMail = function() error("Composants n'envoie jamais") end
+  C_Timer.After = function(_, fn) fn() end
+  jointes[1] = "déjà là" -- un emplacement de pièce jointe pris : les libres seulement
+  ns.poserLettre("Bélégar", "Dory", { { sac = 0, emplacement = 1, n = 20, pile = 20 }, { sac = 0, emplacement = 2, n = 12, pile = 20 },
+    { sac = 0, emplacement = 3, n = 1, pile = 1 } }, function(n, r) rates, raison = n, r end)
+  assert(table.concat(journal, " ; ") == "onglet 2 ; à=Bélégar ; sujet=Dory", table.concat(journal, " ; "))
+  assert(jointes[2] == "pile 0:1" and jointes[3] == "coupe 0:2×12" and jointes[4] == nil and curseur == nil, "pile entière, pile coupée")
+  assert(rates == 1 and raison == nil, "une pièce non jointe : " .. tostring(rates))
+  for i = 1, 12 do jointes[i] = "pris" end
+  ns.poserLettre("Bélégar", "Dory", { {} }, function(n, r) rates, raison = n, r end)
+  assert(rates == 1 and raison == "Lettre pleine : clique Envoyer", tostring(raison))
+  SendMailNameEditBox, SendMailSubjectEditBox, MailFrameTab_OnClick, ClickSendMailItemButton = nil, nil, nil, nil
+  GetSendMailItem, CursorHasItem, ClearCursor, SendMail, C_Timer.After = nil, nil, nil, nil, apres
+  Composants.Supprimer(p.id)
+  C_Container, C_TradeSkillUI, C_Item.GetItemCount = nil, nil, function() return 0 end
+  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
+end
+print("Composants : la Lettre du projet (destinataire, contenu, découpe à 12, libellés, pose) OK")
+
 -- L'infobulle des objets (#16) : « Utilisé dans » (les projets dont l'arbre le demande) et « Fabriqué par » (mes persos qui
 -- connaissent une recette qui le fabrique), rien pour un objet qui n'entre dans rien ; le cache suit les projets.
 do
