@@ -14,37 +14,65 @@ local _, ns = ...
 local function nom(id) return (ns.itemLabel(id):gsub("%[(.-)%]", "%1")) end
 
 -- Ce qu'il reste à fabriquer dans l'arbre d'un projet : { cle (la recette), recette, id (l'objet, nil pour un
--- enchantement), fois }, du bas vers le haut (une case vient après les cases fabriquées qu'il lui faut), puis dans l'ordre
--- de l'arbre.
+-- enchantement), fois }, du bas vers le haut (une case vient après les cases fabriquées qu'il lui faut), en changeant de
+-- métier le moins possible : un métier fait d'affilée tout ce qui y est prêt (toutes les fontes, puis la Forge) ; au
+-- changement, celui dont la série le finit, sinon la plus longue.
+-- ponytail: glouton, pas le minimum exact de changements ; assez pour deux ou trois métiers.
 local function aFabriquer(res)
-  local niveau = {}
-  local function niv(n)
-    if not niveau[n] then
-      niveau[n] = 1 -- boucle : coupée
-      local m = 1
-      for _, c in ipairs(n.children) do if c.made > 0 then m = math.max(m, niv(c) + 1) end end
-      niveau[n] = m
-    end
-    return niveau[n]
-  end
-  local out = {}
+  local out, de = {}, {}
   for i, n in ipairs(res.cases) do
     if n.made > 0 and type(n.recipeKey) == "number" then
-      out[#out + 1] = { cle = n.recipeKey, recette = n.recipe, id = n.id, fois = n.crafts, niv = niv(n), rang = i }
+      local f = { cle = n.recipeKey, recette = n.recipe, id = n.id, fois = n.crafts, enfants = n.children }
+      out[#out + 1], de[n] = f, f
     end
   end
-  for i, r in ipairs(res.roots) do -- un enchantement : pas de case, seulement ses composants
+  for _, r in ipairs(res.roots) do -- un enchantement : pas de case, seulement ses composants
     if r.fabrication and not r.id and type(r.recipeKey) == "number" then
-      local m = 1
-      for _, part in ipairs(r.parts) do
-        local c = res.caseDe["I" .. part.id]
-        if c and c.made > 0 then m = math.max(m, niv(c) + 1) end
-      end
-      out[#out + 1] = { cle = r.recipeKey, recette = r.recipe, fois = r.crafts, niv = m, rang = #res.cases + i }
+      local enfants = {}
+      for _, part in ipairs(r.parts) do enfants[#enfants + 1] = res.caseDe["I" .. part.id] end
+      out[#out + 1] = { cle = r.recipeKey, recette = r.recipe, fois = r.crafts, enfants = enfants }
     end
   end
-  table.sort(out, function(a, b) if a.niv ~= b.niv then return a.niv < b.niv end return a.rang < b.rang end)
-  return out
+  local fait, ordre = {}, {}
+  local function prete(f, pris)
+    for _, c in ipairs(f.enfants) do
+      local g = de[c]
+      if g and not fait[g] and not (pris and pris[g]) then return false end
+    end
+    return true
+  end
+  local function serie(m) -- ce qu'on fait d'affilée dans le métier m, dans l'ordre de l'arbre
+    local pris, s, ajout = {}, {}, true
+    while ajout do
+      ajout = false
+      for _, f in ipairs(out) do
+        if not fait[f] and not pris[f] and f.recette.profession == m and prete(f, pris) then
+          pris[f], s[#s + 1], ajout = true, f, true
+        end
+      end
+    end
+    return s
+  end
+  -- À chaque changement : le métier dont la série le finit (on n'y reviendra pas), sinon la plus longue.
+  while #ordre < #out do
+    local meilleure, score, vu = nil, -1, {}
+    for _, f in ipairs(out) do
+      local m = f.recette.profession
+      if not fait[f] and not vu[m or ""] and prete(f) then
+        vu[m or ""] = true
+        local s, reste = serie(m), 0
+        for _, g in ipairs(out) do if not fait[g] and g.recette.profession == m then reste = reste + 1 end end
+        local sc = #s + (#s == reste and #out or 0)
+        if sc > score then meilleure, score = s, sc end
+      end
+    end
+    if not meilleure then -- boucle : coupée
+      for _, f in ipairs(out) do if not fait[f] then meilleure = { f } break end end
+    end
+    for _, f in ipairs(meilleure) do fait[f], ordre[#ordre + 1] = true, f end
+  end
+  for _, f in ipairs(ordre) do f.enfants = nil end
+  return ordre
 end
 
 -- Pourquoi une recette apprise ne se fait pas : le premier composant qui manque dans les sacs (un objet), sinon le premier
@@ -87,7 +115,8 @@ local function etatOuvert(f)
 end
 
 -- La prochaine fabrication du projet p (celui affiché), tous métiers, dans
--- l'ordre de aFabriquer ; la première que les composants des sacs permettent. Fenêtre de son métier ouverte (metier) : le
+-- l'ordre de aFabriquer ; la première que les composants des sacs permettent, celles du métier ouvert d'abord (on ne
+-- quitte pas sa fenêtre tant qu'elle a de quoi faire). Fenêtre de son métier ouverte (metier) : le
 -- jeu la confirme (etatOuvert) ; sinon etat = "ouvrir" (n = ce que les sacs permettent). Aucune : la première, etat =
 -- "manque". Rien à fabriquer : nil, et fini = true quand les objets du projet sont tous là.
 -- ponytail: l'arbre est recalculé ici, en plus du dessin de la fenêtre ; à partager si ça se sent.
@@ -101,14 +130,14 @@ function ns.prochaineDuProjet(p, metier)
     if patron then return { etat = "apprendre", patron = patron, recette = n.recipe, id = n.id, p = p } end
   end
   local liste = aFabriquer(res)
-  for _, f in ipairs(liste) do
-    f.p = p
-    local n = possible(f)
-    if n > 0 then
-      if f.recette.profession == metier then return etatOuvert(f) end
-      f.etat, f.n = "ouvrir", n
-      return f
+  if metier then
+    for _, f in ipairs(liste) do
+      if f.recette.profession == metier and possible(f) > 0 then f.p = p return etatOuvert(f) end
     end
+  end
+  for _, f in ipairs(liste) do
+    local n = possible(f)
+    if n > 0 then f.p, f.etat, f.n = p, "ouvrir", n return f end
   end
   local f = liste[1]
   if f then f.p, f.etat, f.manque = p, "manque", manque(f) return f end

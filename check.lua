@@ -1121,6 +1121,49 @@ do
 end
 print("Composants : la prochaine fabrication du projet affiché, le bouton d'action OK")
 
+-- Changer de métier le moins possible : une Gourde (Forge) qui demande une boucle en fer (Forge, des barres de fer) et des
+-- barres de bronze (cuivre + étain). Toutes les fontes d'abord, puis la Forge ; la fenêtre ouverte garde la main tant
+-- qu'elle a de quoi faire.
+do
+  local function prix(pc) return { tiers = { { price = pc, qty = 999 } } } end
+  local GOURDE, BOUCLE = 99300, 7071
+  local sacs
+  local function poser(s)
+    sacs = s
+    donnees({ hv = { [GOURDE] = prix(900000), [BOUCLE] = prix(50000), [3575] = prix(20000), [2841] = prix(20000), [2840] = prix(20000),
+        [3576] = prix(20000), [2772] = prix(10), [2770] = prix(10), [2771] = prix(10) },
+      recettes = {
+        [99301] = { name = "Gourde", output = GOURDE, profession = "Forge", reagents = { { id = BOUCLE, qty = 1 }, { id = 2841, qty = 2 } } },
+        [8768] = { name = "Boucle en fer", output = BOUCLE, profession = "Forge", reagents = { { id = 3575, qty = 1 } } },
+        [3307] = { name = "Fonte du fer", output = 3575, profession = "Minage", reagents = { { id = 2772, qty = 1 } } },
+        [2659] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2840, qty = 1 }, { id = 3576, qty = 1 } } },
+        [2657] = { name = "Fonte du cuivre", output = 2840, profession = "Minage", reagents = { { id = 2770, qty = 1 } } },
+        [3304] = { name = "Fonte de l'étain", output = 3576, profession = "Minage", reagents = { { id = 2771, qty = 1 } } } },
+      sacs = s })
+    AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 75, known = { [3307] = true, [2659] = true, [2657] = true, [3304] = true } },
+      Forge = { rank = 100, known = { [99301] = true, [8768] = true } } }
+  end
+  C_TradeSkillUI = {
+    GetRecipeInfo = function() return { learned = true } end,
+    GetCraftableCount = function() return 1 end,
+    GetRecipeRequirements = function() return {} end,
+  }
+  C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+  local p = Composants.NouveauProjet({ name = "Gourde", lines = { { id = GOURDE, qty = 1 } } })
+  -- Le fer fondu, la boucle est faisable, mais il reste du minerai : on fond tout avant de passer à la Forge.
+  poser({ [3575] = 1, [2770] = 1, [2771] = 1 })
+  local f = ns.prochaineDuProjet(p, nil)
+  assert(f and f.recette.profession == "Minage", "le minage d'abord, pas " .. tostring(f and f.recette.name))
+  f = ns.prochaineDuProjet(p, "Minage")
+  assert(f.recette.profession == "Minage" and f.etat == "pret", "Minage ouvert : on y reste")
+  -- La Forge ouverte, la boucle faisable : on la fait là plutôt que de rouvrir le Minage.
+  f = ns.prochaineDuProjet(p, "Forge")
+  assert(f.cle == 8768 and f.etat == "pret", "Forge ouverte : la boucle, " .. tostring(f.recette.name))
+  C_TradeSkillUI, C_Item.GetItemCount = nil, function() return 0 end
+  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
+end
+print("Composants : un métier à la fois OK")
+
 -- L'infobulle des objets (#16) : « Utilisé dans » (les projets dont l'arbre le demande) et « Fabriqué par » (mes persos qui
 -- connaissent une recette qui le fabrique), rien pour un objet qui n'entre dans rien ; le cache suit les projets.
 do

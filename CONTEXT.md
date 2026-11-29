@@ -31,8 +31,9 @@ Le second projet de passage, unique et toujours là, sous le Brouillon dans la c
 _Avoid_: projet de transfo, suggestions
 
 **Prochaine fabrication** (d'un projet):
-Ce qu'il faut fabriquer maintenant : dans l'ordre de l'arbre, du bas vers le haut (les barres avant l'armure), la première
-fabrication que les composants des sacs permettent, faite d'un coup dans la fenêtre de son métier. Avant tout, une recette
+Ce qu'il faut fabriquer maintenant : du bas vers le haut (les barres avant l'armure), en changeant de métier le moins
+possible (toutes les fontes d'affilée, puis la Forge), la première fabrication que les composants des sacs permettent,
+celles du métier dont la fenêtre est ouverte d'abord, faite d'un coup dans la fenêtre de son métier. Avant tout, une recette
 pas apprise dont le patron est dans les sacs : « Apprendre : <recette> », le bouton utilise le patron (elle ne retient donc
 pas en Réunir). En phase Fabriquer, elle
 est cerclée d'or dans l'arbre et nommée par le seul bouton d'action, en bas (« Silex à aiguiser ×7 ») : clic = une, clic
