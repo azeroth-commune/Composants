@@ -231,7 +231,7 @@ function ns.texteBouton(f, e, boite, avis)
   if f.etat == "envoye" then return "Envoyé à " .. ns.prenom(f.a.key) end
   if f.etat == "lettre" then
     if not boite then return ("À envoyer à %s (boîte aux lettres)"):format(ns.prenom(f.a.key)) end
-    return avis or (f.suivante and "Lettre suivante pour " or "Préparer la lettre pour ") .. ns.prenom(f.a.key)
+    return avis or (f.partie and "Lettre suivante pour " or "Préparer la lettre pour ") .. ns.prenom(f.a.key)
   end
   local per = f.id and math.max(1, f.recette.made_min or 1) or 1
   return ("%s ×%d"):format(f.id and nom(f.id) or f.recette.name or "?", f.fois * per)
@@ -257,7 +257,14 @@ end
 local tf, tfF, encours
 -- La boîte aux lettres ouverte (MAIL_SHOW … MAIL_CLOSED) ; une pose en cours ; l'avis de la dernière pose : { p (son
 -- projet : il ne s'affiche que là), texte, prete (des pièces sont dans la lettre du jeu : plus de clic avant l'envoi) }.
-local boite, pose, avis
+local boiteVue, pose, avis
+local parties = {} -- [projet] = true : une lettre de ce projet est partie depuis le chargement (« Lettre suivante »)
+-- La boîte est ouverte : la fenêtre du jeu le dit (lue à l'instant, pas déduite d'un événement : en jeu le 30/11, le bouton
+-- restait sur « boîte aux lettres » boîte ouverte) ; sans elle, MAIL_SHOW … MAIL_CLOSED.
+local function boiteOuverte()
+  if MailFrame and MailFrame.IsShown then return MailFrame:IsShown() and true or false end
+  return boiteVue or false
+end
 local function enCombat() return InCombatLockdown and InCombatLockdown() end
 local function enIncantation() return UnitCastingInfo and UnitCastingInfo("player") ~= nil end
 local OR = { 1.00, 0.82, 0.00 } -- le doré des textes du jeu
@@ -309,12 +316,17 @@ end
 local function preparer(f)
   local pieces = f.lettres[1]
   pose, avis = true, { p = f.p, texte = "Lettre en préparation…" }
-  ns.poserLettre(f.a.name, f.p.name, pieces, function() return boite end, function(rates, raison)
+  ns.poserLettre(f.a.name, f.p.name, pieces, boiteOuverte, function(rates, raison)
     pose = false
-    local s = rates > 1 and "s" or ""
-    avis = { p = f.p, prete = not raison and rates < #pieces,
-      texte = raison or rates == 0 and "Lettre prête : clique Envoyer"
-        or ("%d pièce%s non jointe%s%s"):format(rates, s, s, rates < #pieces and " : clique Envoyer" or "") }
+    local n = #rates
+    local s = n > 1 and "s" or ""
+    local detail = {} -- pour la bulle : « Silex à aiguiser lourd ×2 : pile coupée pas jointe »
+    for _, r in ipairs(not raison and rates or {}) do
+      detail[#detail + 1] = ("%s ×%d : %s"):format(nom(r.id), r.n, r.raison or "pas jointe")
+    end
+    avis = { p = f.p, prete = not raison and n < #pieces, detail = detail,
+      texte = raison or n == 0 and "Lettre prête : clique Envoyer"
+        or ("%d pièce%s non jointe%s%s"):format(n, s, s, n < #pieces and " : clique Envoyer" or "") }
     ns.refreshCraftWindow()
   end)
   ns.refreshCraftWindow()
@@ -333,7 +345,7 @@ end
 local function lancer(_, souris)
   local f = tfF
   if f and f.etat == "lettre" then
-    if boite and not pose and not encours and not (avisDe(f) or {}).prete then preparer(f) end
+    if boiteOuverte() and not pose and not encours and not (avisDe(f) or {}).prete then preparer(f) end
     return
   end
   if encours or not (f and f.etat == "pret") then return end -- en cours, ou « Ouvre » (la macro s'en charge)
@@ -363,7 +375,8 @@ local function construireTout(parent) -- hors combat seulement : un bouton sécu
     elseif tfF.etat == "apprendre" and not encours then GameTooltip:AddLine("Clic : utilise le patron", 0.6, 0.6, 0.6, true)
     elseif tfF.etat == "lettre" and not encours then
       if avisDe(tfF) then GameTooltip:AddLine(avisDe(tfF).texte, 1, 0.82, 0, true) end
-      GameTooltip:AddLine(boite and "Clic : remplit la lettre du jeu ; c'est toi qui cliques Envoyer"
+      for _, l in ipairs(avisDe(tfF) and avisDe(tfF).detail or {}) do GameTooltip:AddLine(l, 1, 0.82, 0, true) end
+      GameTooltip:AddLine(boiteOuverte() and "Clic : remplit la lettre du jeu ; c'est toi qui cliques Envoyer"
         or "Ouvre une boîte aux lettres : le bouton remplira la lettre", 0.6, 0.6, 0.6, true)
     elseif tfF.etat == "pret" and not encours then
       GameTooltip:AddLine("Clic : une fabrication", 0.6, 0.6, 0.6)
@@ -402,6 +415,7 @@ function ns.rafraichirToutFabriquer(carteDe)
   local p, fenetre = ns.projetCourant(), ComposantsFrame
   local enFabriquer = ns.phase(p) == "fabriquer"
   local f = enFabriquer and ns.prochaineDuProjet(p, ProfessionsFrame and ProfessionsFrame:IsShown() and metierOuvert() or nil) or nil
+  if f then f.partie = parties[f.p] end -- pas « il détient déjà quelque chose » : son propre stock ne fait pas une lettre partie
   tfF = f
   local id = encours and encours.id or f and f.id
   local case = id and carteDe(id)
@@ -415,8 +429,8 @@ function ns.rafraichirToutFabriquer(carteDe)
   local apprendre = f and f.etat == "apprendre" and not encours -- utiliser un objet est protégé : la macro du bouton sécurisé
   local a = avisDe(f)
   local actif = encours or ouvrir or apprendre
-    or (f and (f.etat == "pret" or f.etat == "lettre" and boite and not pose and not (a and a.prete)))
-  tf:SetText(ns.texteBouton(f, encours, boite, a and a.texte))
+    or (f and (f.etat == "pret" or f.etat == "lettre" and boiteOuverte() and not pose and not (a and a.prete)))
+  tf:SetText(ns.texteBouton(f, encours, boiteOuverte(), a and a.texte))
   tf:SetAttribute("type", (ouvrir or apprendre) and "macro" or nil)
   tf:SetAttribute("macrotext", ouvrir and ("/cast " .. f.recette.profession) or apprendre and ("/use item:" .. f.patron) or nil)
   tf:SetEnabled((actif and not encours) and true or false)
@@ -444,7 +458,7 @@ for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "
   ev:RegisterUnitEvent(e, "player")
 end
 ev:SetScript("OnEvent", function(_, e, _, _, sort)
-  if e == "MAIL_SHOW" then boite = true elseif e == "MAIL_CLOSED" then boite, pose, avis = false, false, nil end
+  if e == "MAIL_SHOW" then boiteVue = true elseif e == "MAIL_CLOSED" then boiteVue, pose, avis = false, false, nil end
   if e == "PLAYER_REGEN_DISABLED" then -- juste avant le verrou du combat : encore permis
     if tf then tf:Hide(); tf:ClearAllPoints(); tf:SetParent(UIParent) end
     return
@@ -462,9 +476,15 @@ ev:SetScript("OnEvent", function(_, e, _, _, sort)
   bientot()
 end)
 ns.quandChange(bientot)
+-- La boîte montrée ou cachée redessine le bouton, quel que soit l'événement que le jeu envoie ; cachée, la pose et son avis tombent.
+if MailFrame and MailFrame.HookScript then
+  MailFrame:HookScript("OnShow", bientot)
+  MailFrame:HookScript("OnHide", function() pose, avis = false, nil; bientot() end)
+end
 -- Une lettre dont le jeu confirme l'envoi (socle, AzerothCommune#119) : elle est déjà au courrier relevé du destinataire,
 -- les Besoins et l'arbre se redessinent (les pièces sont chez « autres persos », rien à racheter) et la liste d'achats suit.
 AzerothCommune:QuandLettreEnvoyee(function()
+  if avis then parties[avis.p] = true end
   avis = nil
   ns.refreshNeeds()
   ns.refreshCraftWindow()

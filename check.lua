@@ -1233,6 +1233,8 @@ do
   poser({ { 2841, 12 }, { FLUX, 16 } }, { { id = 2841, count = 20 } })
   f = ns.prochaineDuProjet(p, nil)
   assert(f.etat == "lettre" and f.suivante and pieces(f.lettres[1]) == "2841×12/12 2880×16/16", pieces(f.lettres[1]))
+  assert(C(f, nil, true) == "Préparer la lettre pour Bélégar", "son propre stock ne fait pas une lettre partie : " .. C(f, nil, true))
+  f.partie = true -- une lettre de ce projet est partie depuis le chargement (Fabriquer.lua, parties)
   assert(C(f, nil, true) == "Lettre suivante pour Bélégar", C(f, nil, true))
   -- Tout est parti : plus rien du projet dans les sacs, et rien à racheter (les pièces sont chez « autres persos »).
   poser({ { 3576, 2 } }, { { id = 2841, count = 32 }, { id = FLUX, count = 16 } })
@@ -1300,7 +1302,7 @@ do
   -- La pose dans la lettre du jeu : sans ses appels, un message, jamais d'erreur.
   local rates, raison
   local function ouverte() return true end
-  local function fin(n, r) rates, raison = n, r end
+  local function fin(n, r) rates, raison = #n, r end
   ns.poserLettre("Bélégar Dupont", "Dory", { {}, {} }, ouverte, fin)
   assert(rates == 2 and raison == "Lettre du jeu introuvable", tostring(raison))
   -- Avec : « À : » et le sujet, puis pièce après pièce, la pile relue, au curseur (entière ou coupée), posée dans un

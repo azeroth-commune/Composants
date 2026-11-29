@@ -119,7 +119,7 @@ function ns.poserLettre(nom, sujet, pieces, ouverte, fin)
   local C = C_Container
   if not (SendMailNameEditBox and SendMailSubjectEditBox and ClickSendMailItemButton and GetSendMailItem and ClearCursor
     and C and C.GetContainerItemInfo and C.PickupContainerItem and C.SplitContainerItem) then
-    return fin(#pieces, "Lettre du jeu introuvable")
+    return fin(pieces, "Lettre du jeu introuvable")
   end
   tour = tour + 1
   local monTour = tour
@@ -131,38 +131,51 @@ function ns.poserLettre(nom, sujet, pieces, ouverte, fin)
   for i = 1, ATTACHMENTS_MAX_SEND or PIECES do
     if not GetSendMailItem(i) then libres[#libres + 1] = i end
   end
-  if #libres == 0 then return fin(#pieces, "Lettre pleine : clique Envoyer") end
-  local rates, libre = 0, 1 -- libre : le rang du prochain emplacement de pièce jointe libre
+  if #libres == 0 then return fin(pieces, "Lettre pleine : clique Envoyer") end
+  -- rates : les pièces non jointes, { id, n, raison } (dites dans la bulle du bouton) ; libre : le rang du prochain
+  -- emplacement de pièce jointe libre.
+  local rates, libre = {}, 1
+  local function rate(piece, raison) rates[#rates + 1] = { id = piece.id, n = piece.n, raison = raison } end
   local function poser(k)
     if monTour ~= tour or not ouverte() then return ClearCursor() end
     local piece, i = pieces[k], libres[libre]
     if not piece then return fin(rates) end
-    if not i then return fin(rates + #pieces - k + 1) end
+    if not i then
+      for j = k, #pieces do rate(pieces[j], "lettre pleine") end
+      return fin(rates)
+    end
     local it = C.GetContainerItemInfo(piece.sac, piece.emplacement)
     if not (it and it.itemID == piece.id and it.stackCount == piece.pile and not it.isLocked) then
-      rates = rates + 1
+      rate(piece, it and it.isLocked and "pile verrouillée" or "sacs changés")
       return poser(k + 1)
     end
     ClearCursor()
+    local coupe = piece.n < piece.pile
     local ok = pcall(function()
-      if piece.n < piece.pile then C.SplitContainerItem(piece.sac, piece.emplacement, piece.n)
+      if coupe then C.SplitContainerItem(piece.sac, piece.emplacement, piece.n)
       else C.PickupContainerItem(piece.sac, piece.emplacement) end
       ClickSendMailItemButton(i)
     end)
-    C_Timer.After(0.3, function()
+    -- Le jeu met un moment à montrer la pièce jointe (une pile coupée attend le serveur) : regardée toutes les 0,1 s,
+    -- 1,5 s au plus (en jeu le 30/11, à 0,3 s fixe, 2 pièces sur 8 manquaient).
+    local essais = 0
+    local function voir()
       if monTour ~= tour or not ouverte() then return ClearCursor() end
+      essais = essais + 1
       local nom, id, _, n = GetSendMailItem(i)
-      if not ok or not nom or (CursorHasItem and CursorHasItem()) then
-        rates = rates + 1
+      if ok and not nom and essais < 15 then return C_Timer.After(0.1, voir) end
+      if not ok or not nom then
+        rate(piece, not ok and "refusée par le jeu" or coupe and "pile coupée pas jointe" or "pas jointe")
       elseif (id and id ~= piece.id) or (n and n ~= piece.n) then -- pas ce qu'on voulait : retirée de la lettre
         pcall(ClickSendMailItemButton, i, true)
-        rates = rates + 1
+        rate(piece, "autre quantité")
       else
         libre = libre + 1
       end
       ClearCursor()
       poser(k + 1)
-    end)
+    end
+    C_Timer.After(0.1, voir)
   end
   poser(1)
 end

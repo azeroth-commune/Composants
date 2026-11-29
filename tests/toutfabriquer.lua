@@ -418,7 +418,7 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         ecouler(1)
         assertNil(SendMailNameEditBox:GetText(), "boîte fermée : le clic ne fait rien")
         -- Boîte ouverte : le clic remplit « À : », le sujet et les pièces jointes ; rien n'est envoyé.
-        FireEvent("MAIL_SHOW")
+        MailFrame:Show(); FireEvent("MAIL_SHOW")
         ecouler(1)
         assertEquals("Préparer la lettre pour Bélégar", b:GetText())
         assertTrue(b:IsEnabled(), "boîte ouverte : cliquable")
@@ -457,19 +457,19 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         assertEquals("Lettre suivante pour Bélégar", b:GetText())
         assertEquals(3, AzerothCommuneDB.chars[BEL].mail[1].items[1].count, "le socle l'a mise au courrier de Bélégar")
         -- Boîte fermée entre-temps : à envoyer ; rouverte, la suivante se prépare et part : tout est envoyé.
-        FireEvent("MAIL_CLOSED")
+        MailFrame:Hide(); FireEvent("MAIL_CLOSED")
         ecouler(1)
         assertEquals("À envoyer à Bélégar (boîte aux lettres)", b:GetText())
-        FireEvent("MAIL_SHOW")
+        MailFrame:Show(); FireEvent("MAIL_SHOW")
         ecouler(1)
         -- La boîte se ferme pendant une pose : elle s'arrête, rien au curseur, et son avis ne revient pas.
         b:Click("LeftButton")
-        FireEvent("MAIL_CLOSED")
+        MailFrame:Hide(); FireEvent("MAIL_CLOSED")
         ecouler(2)
         assertNil(curseur, "boîte fermée : rien au curseur")
         assertEquals("À envoyer à Bélégar (boîte aux lettres)", b:GetText())
         jointes = {} -- le jeu vide la lettre en fermant la boîte
-        FireEvent("MAIL_SHOW")
+        MailFrame:Show(); FireEvent("MAIL_SHOW")
         ecouler(1)
         assertEquals("Lettre suivante pour Bélégar", b:GetText(), "rouverte : pas d'avis resté de la pose arrêtée")
         b:Click("LeftButton")
@@ -486,7 +486,7 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         assertEquals(4, minerai.have[4], "les 4 minerais chez Bélégar")
         assertEquals(0, minerai.need, "rien à racheter")
     end)
-    FireEvent("MAIL_CLOSED")
+    MailFrame:Hide(); FireEvent("MAIL_CLOSED")
     for n in pairs(faux) do _G[n] = G[n] end
     for n in pairs(fauxC) do C_Container[n] = GC.C[n] end
     AzerothCommune.Conteneurs, C_Item.GetItemCount = GC.Conteneurs, GC.GetItemCount
