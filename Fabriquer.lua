@@ -3,7 +3,8 @@
 -- fabrication, clic droit = tout ce que les sacs permettent (le jeu enchaîne lui-même, comme son « Créer tout ») ; sans la
 -- fenêtre du bon métier, « Ouvre Forge » (un bouton sécurisé dont la macro lance le métier). Le compte avance comme dans
 -- l'arbre : l'objet fabriqué arrive dans les sacs et l'arbre le déduit. C'est le seul endroit où l'on fabrique (plus de
--- bouton sous la fenêtre de métier). Jamais deux recettes sur un clic.
+-- bouton sous la fenêtre de métier). Jamais deux recettes sur un clic. Un métier que le personnage n'a pas : le bouton
+-- prépare la Lettre du projet pour celui de mes personnages qui l'a (Lettre.lua).
 -- Forever, API moderne : C_TradeSkillUI.CraftRecipe(recette, nombre), l'appel même du bouton « Créer » du jeu
 -- (Blizzard_ProfessionsTemplates/Blizzard_ProfessionsTransaction.lua:354) ; GetCraftableCount (combien les sacs en
 -- permettent), GetRecipeInfo(...).learned, GetRecipeRequirements (outils, forge) ; le métier ouvert :
@@ -114,19 +115,42 @@ local function etatOuvert(f)
   return f
 end
 
+-- La Lettre du projet (CONTEXT.md, Lettre.lua) : la fabrication f demande un métier que le personnage connecté n'a pas.
+-- f.etat = "personne" (aucun de mes personnages ne l'a), "lettre" (f.a le destinataire, f.lettres ce qui part, de 12 pièces
+-- jointes au plus ; f.suivante : il détient déjà quelque chose du projet, une lettre est partie) ou "envoye" (plus rien à
+-- lui envoyer, et il détient quelque chose du projet) ; rien à envoyer ni chez lui : f.etat reste nil (« Il manque »).
+-- L'arbre est celui des Besoins (sans la part confiée) ; ce que le destinataire détient : ses sacs, sa banque et son
+-- courrier relevés, lettres envoyées comprises (le socle les met à son courrier dès l'envoi).
+local function lettre(f, artisans, moi)
+  local factions = {}
+  for guid, c in pairs(ns.inventaires()) do factions[guid] = c.character and c.character.faction end
+  f.a = ns.destinataireLettre(f.recette.profession, artisans, moi, factions)
+  if not f.a then f.etat = "personne" return end
+  f.lettres, f.suivante = ns.contenuLettre(ns.besoinsArbre(f.p), ns.emplacementsDesSacs(), ns.detenuPar(f.a.key))
+  if #f.lettres > 0 then f.etat = "lettre" elseif f.suivante then f.etat = "envoye" end
+end
+
 -- La prochaine fabrication du projet p (celui affiché), tous métiers, dans
 -- l'ordre de aFabriquer ; la première que les composants des sacs permettent, celles du métier ouvert d'abord (on ne
 -- quitte pas sa fenêtre tant qu'elle a de quoi faire). Fenêtre de son métier ouverte (metier) : le
 -- jeu la confirme (etatOuvert) ; sinon etat = "ouvrir" (n = ce que les sacs permettent). Aucune : la première, etat =
 -- "manque". Rien à fabriquer : nil, et fini = true quand les objets du projet sont tous là.
+-- Les fabrications d'un métier que le personnage connecté a passent d'abord ; la première d'un métier qu'il n'a pas :
+-- la Lettre du projet (lettre, plus haut).
 -- ponytail: l'arbre est recalculé ici, en plus du dessin de la fenêtre ; à partager si ça se sent.
 function ns.prochaineDuProjet(p, metier)
   local res = ns.projetArbre(p, nil, ns.apportsEmplacement(p))
+  local artisans, moi, miens = ns.crafters(), UnitGUID("player"), {}
+  for _, c in ipairs(artisans) do if c.key == moi then miens = c.ranks end end
+  -- Aucun métier relevé pour le personnage connecté : rien n'est déduit, tout est à lui comme avant (« Ouvre Forge »).
+  -- Relevé sans aucun métier (un personnage de négoce) : rien n'est à lui, c'est lui qui envoie.
+  local sansReleve = ns.metiers()[moi] == nil and not next(miens)
+  local function mien(recette) return sansReleve or not recette.profession or miens[recette.profession] ~= nil end
   -- Une recette pas apprise dont le patron est dans les sacs : l'apprendre d'abord (etat = "apprendre", f.patron l'objet ;
   -- le bouton l'utilise). Apprise, le patron quitte les sacs et l'étape passe d'elle-même.
   -- ponytail: pas pour un enchantement sans case (racine sans objet) ; il reste « Recette inconnue ».
   for _, n in ipairs(res.cases) do
-    local patron = n.made > 0 and n.unknown and n.recipe and ns.patronEnSac(n.recipe)
+    local patron = n.made > 0 and n.unknown and n.recipe and mien(n.recipe) and ns.patronEnSac(n.recipe)
     if patron then return { etat = "apprendre", patron = patron, recette = n.recipe, id = n.id, p = p } end
   end
   local liste = aFabriquer(res)
@@ -135,13 +159,18 @@ function ns.prochaineDuProjet(p, metier)
       if f.recette.profession == metier and possible(f) > 0 then f.p = p return etatOuvert(f) end
     end
   end
+  local autre -- la première que les sacs permettent, d'un métier que je n'ai pas
   for _, f in ipairs(liste) do
     local n = possible(f)
-    if n > 0 then f.p, f.etat, f.n = p, "ouvrir", n return f end
+    if n > 0 and mien(f.recette) then f.p, f.etat, f.n = p, "ouvrir", n return f end
+    if n > 0 then autre = autre or f end
   end
-  local f = liste[1]
-  if f then f.p, f.etat, f.manque = p, "manque", manque(f) return f end
-  return nil, ns.projetFini(res)
+  local f = autre or liste[1]
+  if not f then return nil, ns.projetFini(res) end
+  f.p = p
+  if not mien(f.recette) then lettre(f, artisans, moi) end
+  if not f.etat then f.etat, f.manque = "manque", manque(f) end
+  return f
 end
 
 -- Les objets du projet sont tous là (rien à acheter ni à fabriquer pour eux) : « Tout est fabriqué » sur sa ligne.
@@ -157,6 +186,14 @@ local function combien(f, n)
   return ("%d × %s"):format(n, f.recette.name or "?")
 end
 
+-- « la Forge », « le Minage », « l'Alchimie » : le métier dans une phrase.
+local MASCULINS = { Minage = true, ["Travail du cuir"] = true, Secourisme = true, ["Dépeçage"] = true }
+local function leMetier(m)
+  if not m then return "ce métier" end
+  if m:find("^[AEIOUH]") or m:find("^É") then return "l'" .. m end
+  return (MASCULINS[m] and "le " or "la ") .. m
+end
+
 -- La phrase de la bulle du bouton d'action : la prochaine action et son nombre, ou pourquoi rien ; e = la fabrication en cours.
 function ns.texteToutFabriquer(f, fini, e)
   if e then return ("%s %d/%d…"):format(e.nom, e.fait * e.per, e.n * e.per) end
@@ -166,14 +203,23 @@ function ns.texteToutFabriquer(f, fini, e)
   if f.etat == "ouvrir" then return ("Ouvrir %s : %s"):format(f.recette.profession or "son métier", combien(f, f.n)) end
   if f.etat == "inconnue" then return "Recette inconnue : " .. (f.recette.name or "?") end
   if f.etat == "atelier" then return ("Requiert %s pour fabriquer %s : approche-toi de l'atelier (ou prends l'outil)"):format(f.atelier, combien(f, f.n or f.fois)) end
+  if f.etat == "personne" then return ("Aucun de tes personnages n'a %s, qu'il faut pour %s"):format(leMetier(f.recette.profession), combien(f, f.fois)) end
+  if f.etat == "envoye" then return ("Tout ce qu'il faut est parti chez %s, qui a %s : la suite avec ce personnage"):format(f.a.name, leMetier(f.recette.profession)) end
+  if f.etat == "lettre" then
+    local n = 0
+    for _, l in ipairs(f.lettres) do n = n + #l end
+    return ("Lettre du projet pour %s, qui a %s : %d pièce%s jointe%s%s"):format(f.a.name, leMetier(f.recette.profession), n,
+      n > 1 and "s" or "", n > 1 and "s" or "", #f.lettres > 1 and (", en %d lettres"):format(#f.lettres) or "")
+  end
   if f.manque then return ("Il manque %s pour %s"):format(f.manque, combien(f, f.fois)) end
   return "Il manque de quoi faire " .. combien(f, f.fois)
 end
 
 -- Le libellé du bouton d'action : la prochaine fabrication et ce qu'il en reste à faire (« Silex à aiguiser ×7 », en
 -- objets), « Ouvre Forge », ou pourquoi rien ; e = la fabrication en cours (« Barre de bronze 2/4… »). La phrase entière
--- va dans sa bulle (texteToutFabriquer).
-function ns.texteBouton(f, e)
+-- va dans sa bulle (texteToutFabriquer). La Lettre du projet (#49), au prénom du destinataire : boite = la boîte aux lettres
+-- est ouverte ; avis = ce que la pose de la lettre a à dire (en cours, pièces non jointes), à la place du libellé.
+function ns.texteBouton(f, e, boite, avis)
   if e then return ("%s %d/%d…"):format(e.nom, e.fait * e.per, e.n * e.per) end
   if not f then return "Rien à fabriquer" end
   if f.etat == "apprendre" then return "Apprendre : " .. (f.recette.name or "?") end
@@ -181,6 +227,12 @@ function ns.texteBouton(f, e)
   if f.etat == "inconnue" then return "Recette inconnue : " .. (f.recette.name or "?") end
   if f.etat == "atelier" then return "Requiert : " .. f.atelier end
   if f.etat == "manque" then return "Il manque " .. (f.manque or "un composant") end
+  if f.etat == "personne" then return "Personne n'a " .. leMetier(f.recette.profession) end
+  if f.etat == "envoye" then return "Envoyé à " .. ns.prenom(f.a.key) end
+  if f.etat == "lettre" then
+    if not boite then return ("À envoyer à %s (boîte aux lettres)"):format(ns.prenom(f.a.key)) end
+    return avis or (f.suivante and "Lettre suivante pour " or "Préparer la lettre pour ") .. ns.prenom(f.a.key)
+  end
   local per = f.id and math.max(1, f.recette.made_min or 1) or 1
   return ("%s ×%d"):format(f.id and nom(f.id) or f.recette.name or "?", f.fois * per)
 end
@@ -203,6 +255,9 @@ end
 -- métier. Ses attributs ne s'écrivent que hors combat ; en combat il quitte la fenêtre (un enfant protégé la rendrait
 -- protégée : ni fermée ni déplacée en combat) et y revient à la sortie.
 local tf, tfF, encours
+-- La boîte aux lettres ouverte (MAIL_SHOW … MAIL_CLOSED) ; une pose en cours ; l'avis de la dernière pose : { p (son
+-- projet : il ne s'affiche que là), texte, prete (des pièces sont dans la lettre du jeu : plus de clic avant l'envoi) }.
+local boite, pose, avis
 local function enCombat() return InCombatLockdown and InCombatLockdown() end
 local function enIncantation() return UnitCastingInfo and UnitCastingInfo("player") ~= nil end
 local OR = { 1.00, 0.82, 0.00 } -- le doré des textes du jeu
@@ -246,8 +301,33 @@ function ns.fabricationEnCours()
   return encours
 end
 
+-- Clic, boîte ouverte : la première lettre dans la lettre du jeu (ns.poserLettre), au nom entier du destinataire (au
+-- prénom seul, le serveur répond « Aucun joueur nommé … ») ; le reste au clic suivant, une fois celle-ci envoyée par le
+-- joueur. Posée : « Lettre prête : clique Envoyer », grisé (un second clic reprendrait des piles déjà jointes) ; des pièces
+-- non jointes : dit sur le bouton, elles reviennent dans la lettre suivante ; aucune jointe : le clic réessaie. L'avis
+-- tombe à l'envoi ou quand la boîte se ferme (la pose s'arrête alors d'elle-même).
+local function preparer(f)
+  local pieces = f.lettres[1]
+  pose, avis = true, { p = f.p, texte = "Lettre en préparation…" }
+  ns.poserLettre(f.a.name, f.p.name, pieces, function() return boite end, function(rates, raison)
+    pose = false
+    local s = rates > 1 and "s" or ""
+    avis = { p = f.p, prete = not raison and rates < #pieces,
+      texte = raison or rates == 0 and "Lettre prête : clique Envoyer"
+        or ("%d pièce%s non jointe%s%s"):format(rates, s, s, rates < #pieces and " : clique Envoyer" or "") }
+    ns.refreshCraftWindow()
+  end)
+  ns.refreshCraftWindow()
+end
+-- L'avis de la pose, s'il est celui du projet de la fabrication f.
+local function avisDe(f) return avis and f and avis.p == f.p and avis or nil end
+
 local function lancer(_, souris)
   local f = tfF
+  if f and f.etat == "lettre" then
+    if boite and not pose and not encours and not (avisDe(f) or {}).prete then preparer(f) end
+    return
+  end
   if encours or not (f and f.etat == "pret") then return end -- en cours, ou « Ouvre » (la macro s'en charge)
   local n = souris == "RightButton" and f.n or 1 -- clic : une ; clic droit : tout ce que les sacs permettent
   encours = { cle = f.cle, id = f.id, nom = f.id and nom(f.id) or f.recette.name or "?",
@@ -273,6 +353,10 @@ local function construireTout(parent) -- hors combat seulement : un bouton sécu
     GameTooltip:AddLine(ns.texteToutFabriquer(tfF, nil, encours), 1, 1, 1, true)
     if tfF.etat == "ouvrir" and not encours then GameTooltip:AddLine("Clic : ouvre la fenêtre du métier", 0.6, 0.6, 0.6, true)
     elseif tfF.etat == "apprendre" and not encours then GameTooltip:AddLine("Clic : utilise le patron", 0.6, 0.6, 0.6, true)
+    elseif tfF.etat == "lettre" and not encours then
+      if avisDe(tfF) then GameTooltip:AddLine(avisDe(tfF).texte, 1, 0.82, 0, true) end
+      GameTooltip:AddLine(boite and "Clic : remplit la lettre du jeu ; c'est toi qui cliques Envoyer"
+        or "Ouvre une boîte aux lettres : le bouton remplira la lettre", 0.6, 0.6, 0.6, true)
     elseif tfF.etat == "pret" and not encours then
       GameTooltip:AddLine("Clic : une fabrication", 0.6, 0.6, 0.6)
       GameTooltip:AddLine(("Clic droit : tout ce que tes sacs permettent (%d)"):format(tfF.n), 0.6, 0.6, 0.6)
@@ -321,8 +405,10 @@ function ns.rafraichirToutFabriquer(carteDe)
   if not tf then construireTout(fenetre) end
   local ouvrir = f and f.etat == "ouvrir" and not encours
   local apprendre = f and f.etat == "apprendre" and not encours -- utiliser un objet est protégé : la macro du bouton sécurisé
-  local actif = encours or ouvrir or apprendre or (f and f.etat == "pret")
-  tf:SetText(ns.texteBouton(f, encours))
+  local a = avisDe(f)
+  local actif = encours or ouvrir or apprendre
+    or (f and (f.etat == "pret" or f.etat == "lettre" and boite and not pose and not (a and a.prete)))
+  tf:SetText(ns.texteBouton(f, encours, boite, a and a.texte))
   tf:SetAttribute("type", (ouvrir or apprendre) and "macro" or nil)
   tf:SetAttribute("macrotext", ouvrir and ("/cast " .. f.recette.profession) or apprendre and ("/use item:" .. f.patron) or nil)
   tf:SetEnabled((actif and not encours) and true or false)
@@ -345,11 +431,12 @@ local function bientot()
 end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "BAG_UPDATE_DELAYED",
-  "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do ev:RegisterEvent(e) end
+  "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MAIL_SHOW", "MAIL_CLOSED" }) do ev:RegisterEvent(e) end
 for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_STOP" }) do
   ev:RegisterUnitEvent(e, "player")
 end
 ev:SetScript("OnEvent", function(_, e, _, _, sort)
+  if e == "MAIL_SHOW" then boite = true elseif e == "MAIL_CLOSED" then boite, pose, avis = false, false, nil end
   if e == "PLAYER_REGEN_DISABLED" then -- juste avant le verrou du combat : encore permis
     if tf then tf:Hide(); tf:ClearAllPoints(); tf:SetParent(UIParent) end
     return
@@ -367,3 +454,11 @@ ev:SetScript("OnEvent", function(_, e, _, _, sort)
   bientot()
 end)
 ns.quandChange(bientot)
+-- Une lettre dont le jeu confirme l'envoi (socle, AzerothCommune#119) : elle est déjà au courrier relevé du destinataire,
+-- les Besoins et l'arbre se redessinent (les pièces sont chez « autres persos », rien à racheter) et la liste d'achats suit.
+AzerothCommune:QuandLettreEnvoyee(function()
+  avis = nil
+  ns.refreshNeeds()
+  ns.refreshCraftWindow()
+  ns.besoinsChanges()
+end)
