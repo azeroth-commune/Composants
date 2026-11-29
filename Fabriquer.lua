@@ -143,7 +143,9 @@ function ns.prochaineDuProjet(p, metier)
   local artisans, moi, miens = ns.crafters(), UnitGUID("player"), {}
   for _, c in ipairs(artisans) do if c.key == moi then miens = c.ranks end end
   -- Aucun métier relevé pour le personnage connecté : rien n'est déduit, tout est à lui comme avant (« Ouvre Forge »).
-  local function mien(recette) return not next(miens) or not recette.profession or miens[recette.profession] ~= nil end
+  -- Relevé sans aucun métier (un personnage de négoce) : rien n'est à lui, c'est lui qui envoie.
+  local sansReleve = ns.metiers()[moi] == nil and not next(miens)
+  local function mien(recette) return sansReleve or not recette.profession or miens[recette.profession] ~= nil end
   -- Une recette pas apprise dont le patron est dans les sacs : l'apprendre d'abord (etat = "apprendre", f.patron l'objet ;
   -- le bouton l'utilise). Apprise, le patron quitte les sacs et l'étape passe d'elle-même.
   -- ponytail: pas pour un enchantement sans case (racine sans objet) ; il reste « Recette inconnue ».
