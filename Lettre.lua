@@ -8,33 +8,62 @@ local PIECES = 12 -- pièces jointes par lettre (ATTACHMENTS_MAX_SEND)
 
 -- Le destinataire : parmi les artisans (ns.crafters()), celui qui a le métier au niveau le plus haut, le personnage
 -- connecté (moi, son GUID) exclu ; à niveau égal, le premier de la liste (par nom). Pas besoin qu'il connaisse la
--- recette. Personne : nil.
-function ns.destinataireLettre(metier, artisans, moi)
-  local a
+-- recette. Seulement un personnage à qui le courrier arrive : du même royaume (GUID « Player-<royaume>- », comme le socle),
+-- de la même faction quand les fiches la donnent (factions = { [GUID] = « Alliance » | « Horde » }), et dont le prénom
+-- est connu (pas « ? »). Personne : nil.
+function ns.destinataireLettre(metier, artisans, moi, factions)
+  local a, royaume = nil, moi:match("^Player%-(%d+)%-")
+  factions = factions or {}
   for _, c in ipairs(artisans) do
-    if c.key ~= moi and c.ranks[metier] and (not a or c.ranks[metier] > a.ranks[metier]) then a = c end
+    local faction = factions[c.key]
+    if c.key ~= moi and c.ranks[metier] and c.name ~= "?" and c.key:match("^Player%-(%d+)%-") == royaume
+      and not (faction and factions[moi] and faction ~= factions[moi]) and (not a or c.ranks[metier] > a.ranks[metier]) then
+      a = c
+    end
   end
   return a
 end
 
--- Le contenu : pour chaque case du reste de l'arbre res (sauf les objets du projet eux-mêmes, déjà faits), la part « sacs »
--- que le calcul prend (have[1] : jamais la pile entière, une ligne incomplète part avec ce qu'il y a), plus un exemplaire
--- du patron de chaque recette du projet présent dans les sacs. emplacements = { { sac, emplacement, id, count }, … } (les
--- sacs, ns.emplacementsDesSacs). Une pièce jointe = une pile d'un emplacement : { sac, emplacement, id, n, pile (ce que
+-- Ce qu'un personnage détient (sacs, banque, courrier relevés par le socle) : { [objet] = nombre }.
+function ns.detenuPar(guid)
+  local t, c = {}, ns.inventaires()[guid] or {}
+  for _, lieu in ipairs({ "bags", "bank", "mail" }) do
+    for _, sac in pairs(c[lieu] or {}) do
+      for _, it in ipairs(sac.items or {}) do
+        local id = it.id or tonumber(it.link and it.link:match("item:(%d+)"))
+        if id then t[id] = (t[id] or 0) + (it.count or 1) end
+      end
+    end
+  end
+  return t
+end
+
+-- Le contenu : pour chaque case du reste de l'arbre res (celui des Besoins ; sauf les objets du projet eux-mêmes, déjà
+-- faits, et la part confiée à un autre, res.horsBesoins), la part « sacs » que le calcul prend (have[1] : jamais la pile
+-- entière, une ligne incomplète part avec ce qu'il y a), bornée par ce qui manque encore au destinataire : ce qu'il faut
+-- de la case moins ce qu'il détient déjà (chez = { [objet] = nombre }, ns.detenuPar) ; le calcul puise dans les sacs avant
+-- les autres personnages, un surplus des sacs ne doit pas repartir. Plus un exemplaire du patron de chaque recette du
+-- projet présent dans les sacs, s'il ne l'a pas. emplacements = { { sac, emplacement, id, count }, … } (les sacs,
+-- ns.emplacementsDesSacs). Une pièce jointe = une pile d'un emplacement : { sac, emplacement, id, n, pile (ce que
 -- l'emplacement contient : n < pile, la pile est à couper) } ; une quantité qui dépasse une pile en prend plusieurs.
--- Rend les lettres, de 12 pièces au plus : { { pièce, … }, … }.
+-- Rend les lettres, de 12 pièces au plus : { { pièce, … }, … }, et si le destinataire détient déjà quelque chose du projet.
 -- ponytail: le patron d'un enchantement sans case (racine sans objet) n'est pas joint.
-function ns.contenuLettre(res, emplacements)
-  local veut, ordre = {}, {}
-  local function ajouter(id, n)
-    if n > 0 and not veut[id] then veut[id], ordre[#ordre + 1] = n, id end
+function ns.contenuLettre(res, emplacements, chez)
+  local veut, ordre, detient, hors = {}, {}, false, res.horsBesoins or {}
+  chez = chez or {}
+  local function ajouter(id, n, besoin)
+    if veut[id] then return end
+    local a = chez[id] or 0
+    detient = detient or (besoin > 0 and a > 0)
+    n = math.min(n, math.max(0, besoin - a))
+    if n > 0 then veut[id], ordre[#ordre + 1] = n, id end
   end
   for _, n in ipairs(res.cases) do
-    if n.kind ~= "target" then ajouter(n.id, n.have[1]) end
+    if n.kind ~= "target" and not hors[n] then ajouter(n.id, n.have[1], n.qty - n.made) end
   end
   for _, n in ipairs(res.cases) do
-    local patron = n.made > 0 and n.recipe and (n.recipe.patron or ns.recipeItem(n.recipe.name or ""))
-    if patron then ajouter(patron, 1) end
+    local patron = n.made > 0 and not hors[n] and n.recipe and (n.recipe.patron or ns.recipeItem(n.recipe.name or ""))
+    if patron then ajouter(patron, 1, 1) end
   end
   local lettres, k = {}, 0
   for _, id in ipairs(ordre) do
@@ -49,7 +78,7 @@ function ns.contenuLettre(res, emplacements)
       end
     end
   end
-  return lettres
+  return lettres, detient
 end
 
 -- Les sacs par emplacement, lus à l'instant (le socle les lit sans l'emplacement) ; un objet lié ne s'envoie pas.
@@ -67,38 +96,53 @@ function ns.emplacementsDesSacs()
   return out
 end
 
--- Pose une lettre dans la lettre du jeu, boîte aux lettres ouverte : l'onglet d'envoi, « À : » (modifiable ensuite), le
+-- Pose une lettre dans la lettre du jeu, boîte aux lettres ouverte : l'onglet d'envoi, « À : » (nom = « Prénom Nom », la forme que
+-- le serveur accepte ; modifiable ensuite), le
 -- sujet, puis les pièces une par une (la pile au curseur, coupée s'il le faut, posée dans un emplacement libre de pièce
 -- jointe). N'envoie jamais : le joueur clique Envoyer. Finie : fin(pièces non jointes, raison ou nil). Jamais d'erreur Lua :
 -- un appel du jeu absent ou qui plante compte la pièce comme non jointe, et le curseur est vidé.
+-- Garde-fous : l'emplacement de sac est relu avant d'être pris (le même objet, la même pile, pas verrouillé : les sacs
+-- ont pu bouger depuis le calcul) ; posée, la pièce jointe est relue, et retirée si ce n'est pas l'objet ou la quantité
+-- voulus. ouverte() = la boîte est encore ouverte (Fabriquer.lua) : fermée, ou une nouvelle pose commencée, celle-ci
+-- s'arrête là, curseur vidé, sans appeler fin.
 -- ponytail: rien de ceci n'est vérifié sur Forever (le source de sa boîte aux lettres n'est pas dans l'atelier), à voir en jeu :
 --   * MailFrameTab_OnClick(nil, 2) ouvre l'onglet « Envoyer un message » ;
---   * SendMailNameEditBox / SendMailSubjectEditBox : les champs « À : » et « Objet : » ; le prénom seul désigne mon personnage ;
+--   * SendMailNameEditBox / SendMailSubjectEditBox : les champs « À : » et « Objet : » ;
 --   * C_Container.SplitContainerItem(sac, emplacement, n) met n objets au curseur tout de suite, et
 --     ClickSendMailItemButton(i) accepte une pile coupée (sinon : la couper d'abord vers un emplacement vide) ;
 --   * C_Container.PickupContainerItem + ClickSendMailItemButton(i) hors d'un clic matériel (ici, le PostClick du bouton) ;
---   * GetSendMailItem(i) rend nil pour un emplacement de pièce jointe vide, CursorHasItem() dit un curseur plein ;
+--   * GetSendMailItem(i) rend nom, objet, icône, nombre (nil pour un emplacement de pièce jointe vide) ;
+--     ClickSendMailItemButton(i, true) retire la pièce i ; CursorHasItem() dit un curseur plein ;
 --   * 0,3 s entre deux pièces suffit au verrou de l'objet ; sinon attendre MAIL_SEND_INFO_UPDATE ou ITEM_LOCK_CHANGED.
-function ns.poserLettre(prenom, sujet, pieces, fin)
+local tour = 0 -- la pose en cours : une nouvelle arrête la précédente
+function ns.poserLettre(nom, sujet, pieces, ouverte, fin)
   local C = C_Container
-  if not (SendMailNameEditBox and SendMailSubjectEditBox and ClickSendMailItemButton and ClearCursor
-    and C and C.PickupContainerItem and C.SplitContainerItem) then
+  if not (SendMailNameEditBox and SendMailSubjectEditBox and ClickSendMailItemButton and GetSendMailItem and ClearCursor
+    and C and C.GetContainerItemInfo and C.PickupContainerItem and C.SplitContainerItem) then
     return fin(#pieces, "Lettre du jeu introuvable")
   end
+  tour = tour + 1
+  local monTour = tour
   if MailFrameTab_OnClick then pcall(MailFrameTab_OnClick, nil, 2) end
   if MailFrame and MailFrame.Raise then MailFrame:Raise() end -- la lettre passe devant (skill ui-addon)
-  SendMailNameEditBox:SetText(prenom)
+  SendMailNameEditBox:SetText(nom)
   SendMailSubjectEditBox:SetText(sujet)
   local libres = {}
   for i = 1, ATTACHMENTS_MAX_SEND or PIECES do
-    if not (GetSendMailItem and GetSendMailItem(i)) then libres[#libres + 1] = i end
+    if not GetSendMailItem(i) then libres[#libres + 1] = i end
   end
   if #libres == 0 then return fin(#pieces, "Lettre pleine : clique Envoyer") end
-  local rates = 0
+  local rates, libre = 0, 1 -- libre : le rang du prochain emplacement de pièce jointe libre
   local function poser(k)
-    local piece, i = pieces[k], libres[k]
+    if monTour ~= tour or not ouverte() then return ClearCursor() end
+    local piece, i = pieces[k], libres[libre]
     if not piece then return fin(rates) end
     if not i then return fin(rates + #pieces - k + 1) end
+    local it = C.GetContainerItemInfo(piece.sac, piece.emplacement)
+    if not (it and it.itemID == piece.id and it.stackCount == piece.pile and not it.isLocked) then
+      rates = rates + 1
+      return poser(k + 1)
+    end
     ClearCursor()
     local ok = pcall(function()
       if piece.n < piece.pile then C.SplitContainerItem(piece.sac, piece.emplacement, piece.n)
@@ -106,10 +150,17 @@ function ns.poserLettre(prenom, sujet, pieces, fin)
       ClickSendMailItemButton(i)
     end)
     C_Timer.After(0.3, function()
-      if not ok or (CursorHasItem and CursorHasItem()) or (GetSendMailItem and not GetSendMailItem(i)) then
+      if monTour ~= tour or not ouverte() then return ClearCursor() end
+      local nom, id, _, n = GetSendMailItem(i)
+      if not ok or not nom or (CursorHasItem and CursorHasItem()) then
         rates = rates + 1
-        ClearCursor()
+      elseif (id and id ~= piece.id) or (n and n ~= piece.n) then -- pas ce qu'on voulait : retirée de la lettre
+        pcall(ClickSendMailItemButton, i, true)
+        rates = rates + 1
+      else
+        libre = libre + 1
       end
+      ClearCursor()
       poser(k + 1)
     end)
   end

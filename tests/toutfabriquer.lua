@@ -39,8 +39,8 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
     local function copie(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copie(v) end return c end
     local moi = UnitGUID("player")
     local fiche, lots = copie(AzerothCommuneDB.chars[moi]), copie(AzerothCommuneDB.lots)
-    -- Le personnage a le Minage (en jeu, le socle le relève dès la connexion, puis chaque minute) : sans lui, ce serait la
-    -- Lettre du projet.
+    -- Le personnage a le Minage (en jeu, le socle le relève dès la connexion, puis chaque minute) : celui du simulateur a
+    -- d'autres métiers relevés, et sans le Minage ce serait la Lettre du projet.
     AzerothCommuneDB.chars[moi].professions = { { name = "Minage", rank = 1, max = 75 } }
     GetProfessions = function() return 1 end
     GetProfessionInfo = function() return "Minage", nil, 1, 75 end
@@ -345,22 +345,24 @@ test("une ligne fabrication compte ses fabrications faites, même lancées par l
     if not ok then error(err, 0) end
 end)
 
--- La Lettre du projet (#49) : 4 barres d'étain à fondre, 4 minerais en sac, et le personnage connecté n'a pas le Minage. Le
+-- La Lettre du projet (#49) : 4 barres d'étain à fondre, 4 minerais en sac, et le personnage connecté n'a pas le Minage
+-- (il a la Couture : sans aucun métier relevé, rien ne serait déduit). Le
 -- libellé du bouton d'action suit la situation ; un clic, boîte ouverte, remplit la lettre du jeu sans l'envoyer. Les sacs
 -- et les appels du courrier sont ceux du test ; l'envoi passe par le vrai crochet du socle (SendMail, MAIL_SEND_SUCCESS).
 test("la Lettre du projet : le libellé du bouton d'action selon la situation, le clic remplit la lettre", function()
     local moi, BEL = UnitGUID("player"), "Player-" .. AzerothCommune.Royaume() .. "-00000BE1"
-    local sacs, jointes, curseur, envois = { [2771] = 4 }, {}, nil, 0
+    local sacs, jointes, curseur, envois, poses = { [2771] = 4 }, {}, nil, 0, 0
     local function copie(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copie(v) end return c end
     local fiche, lots = copie(AzerothCommuneDB.chars[moi]), copie(AzerothCommuneDB.lots)
     local function champ() local t return { SetText = function(_, x) t = x end, GetText = function() return t end } end
     -- Les globales du test, rendues à la fin ; SendMail (crocheté par le socle) reste celui du simulateur.
     local faux = {
-        GetProfessions = function() end, -- ni Minage ni rien : le relevé du socle ne le rend pas au personnage
+        GetProfessions = function() return 1 end, -- la Couture seule : le relevé du socle ne lui rend pas le Minage
+        GetProfessionInfo = function() return "Couture", nil, 1, 75 end,
         InCombatLockdown = function() return false end,
         SendMailNameEditBox = champ(), SendMailSubjectEditBox = champ(),
         MailFrameTab_OnClick = function() end,
-        ClickSendMailItemButton = function(i) jointes[i], curseur = curseur, nil end,
+        ClickSendMailItemButton = function(i) if curseur then jointes[i], curseur, poses = curseur, nil, poses + 1 end end,
         GetSendMailItem = function(i) local j = jointes[i] if j then return "Minerai d'étain", 2771, 134, j end end,
         GetSendMailItemLink = function(i) if jointes[i] then return "|cffffffff|Hitem:2771::::::::|h[Minerai d'étain]|h|r" end end,
         CursorHasItem = function() return curseur ~= nil end,
@@ -381,7 +383,7 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         return garder("Backpack") and { b = { items = { sacs[2771] and { id = 2771, count = sacs[2771] } } } } or {}
     end
     C_Item.GetItemCount = function(id) return sacs[id] or 0 end
-    AzerothCommuneDB.chars[moi].professions, AzerothCommuneDB.chars[moi].recipes = {}, nil
+    AzerothCommuneDB.chars[moi].professions, AzerothCommuneDB.chars[moi].recipes = { { name = "Couture", rank = 1, max = 75 } }, nil
     local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
     local b
     local function maj() FireEvent("BAG_UPDATE_DELAYED"); ecouler(1) end
@@ -428,12 +430,27 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         b:Click("LeftButton")
         assertEquals("Lettre en préparation…", b:GetText())
         ecouler(2)
-        assertEquals("Bélégar", SendMailNameEditBox:GetText())
+        assertEquals("Bélégar Dupont", SendMailNameEditBox:GetText(), "« À : » : le nom entier, la forme que le serveur accepte")
         assertEquals("Barres d'étain", SendMailSubjectEditBox:GetText())
         assertEquals(4, jointes[1], "les 4 minerais, la pile entière")
         assertNil(jointes[2], "une seule pièce jointe")
         assertEquals(0, envois, "Composants n'envoie pas")
+        -- Posée : le bouton le dit, et un second clic ne reprend pas la pile déjà jointe.
+        assertEquals("Lettre prête : clique Envoyer", b:GetText())
+        assertTrue(not b:IsEnabled(), "lettre prête : grisé")
+        b:Click("LeftButton")
+        ecouler(2)
+        assertEquals(1, poses, "pas de seconde pose")
+        assertEquals("Lettre prête : clique Envoyer", b:GetText())
+        -- L'avis ne s'affiche que sur son projet : un autre projet aux mêmes lignes propose sa lettre, le premier garde son avis.
+        local q = Composants.NouveauProjet({ name = "Autres barres", lines = { { id = 3576, qty = 4 } }, phase = "fabriquer" })
+        Composants.Ouvrir(q.id)
+        ecouler(1)
         assertEquals("Préparer la lettre pour Bélégar", b:GetText())
+        Composants.Supprimer(q.id)
+        Composants.Ouvrir(p.id)
+        ecouler(1)
+        assertEquals("Lettre prête : clique Envoyer", b:GetText())
         -- Le joueur n'en laisse que 3 dans la lettre et l'envoie : il reste une pièce, la lettre suivante.
         jointes[1] = 3
         envoyer()
@@ -445,9 +462,19 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         assertEquals("À envoyer à Bélégar (boîte aux lettres)", b:GetText())
         FireEvent("MAIL_SHOW")
         ecouler(1)
+        -- La boîte se ferme pendant une pose : elle s'arrête, rien au curseur, et son avis ne revient pas.
+        b:Click("LeftButton")
+        FireEvent("MAIL_CLOSED")
+        ecouler(2)
+        assertNil(curseur, "boîte fermée : rien au curseur")
+        assertEquals("À envoyer à Bélégar (boîte aux lettres)", b:GetText())
+        jointes = {} -- le jeu vide la lettre en fermant la boîte
+        FireEvent("MAIL_SHOW")
+        ecouler(1)
+        assertEquals("Lettre suivante pour Bélégar", b:GetText(), "rouverte : pas d'avis resté de la pose arrêtée")
         b:Click("LeftButton")
         ecouler(2)
-        assertEquals(1, jointes[1], "le minerai restant")
+        assertEquals(1, jointes[1], "le minerai restant, pas les 3 déjà chez Bélégar")
         envoyer()
         assertEquals("Envoyé à Bélégar", b:GetText())
         assertTrue(not b:IsEnabled(), "envoyé : grisé")

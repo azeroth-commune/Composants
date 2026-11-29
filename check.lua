@@ -1240,10 +1240,30 @@ do
   assert(f.etat == "envoye" and C(f, nil, true) == "Envoyé à Bélégar" and C(f) == "Envoyé à Bélégar", f.etat)
   local besoins = ns.besoinsArbre(p)
   assert(besoins.caseDe.I2841.need == 0 and besoins.caseDe.I2841.have[4] == 32 and besoins.caseDe["I" .. FLUX].need == 0, "envoyé : rien à racheter")
-  -- Rien dans les sacs ni chez lui : comme avant, ce qui manque.
+  -- Un surplus dans les sacs (un lot de négoce de 100 bronzes) ne repart pas : Bélégar a déjà tout, rien à lui envoyer ;
+  -- il en a 20 : seulement les 12 qui lui manquent, coupés dans le lot.
+  poser({ { 2841, 100 }, { 3576, 2 } }, { { id = 2841, count = 32 }, { id = FLUX, count = 16 } })
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "envoye" and #f.lettres == 0, "surplus en sac, tout chez lui : " .. tostring(f.etat))
+  poser({ { 2841, 100 }, { FLUX, 50 } }, { { id = 2841, count = 20 }, { id = FLUX, count = 16 } })
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "lettre" and f.suivante and pieces(f.lettres[1]) == "2841×12/100", pieces(f.lettres[1]))
+  -- Rien dans les sacs ni chez lui : comme avant, ce qui manque ; ce qu'un troisième personnage détient (Zoé, 5 bronzes)
+  -- n'est pas « envoyé à Bélégar ».
   poser({})
   f = ns.prochaineDuProjet(p, nil)
   assert(f.etat == "manque" and C(f):find("^Il manque "), C(f))
+  AzerothCommuneDB.chars[ZOE].bags = { b = { items = { { id = 2841, count = 5 } } } }
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "manque" and not f.suivante, "un troisième personnage : " .. tostring(f.etat))
+  poser({ { 2841, 32 }, { FLUX, 16 } })
+  AzerothCommuneDB.chars[ZOE].bags = { b = { items = { { id = 2841, count = 5 } } } }
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "lettre" and not f.suivante and C(f, nil, true) == "Préparer la lettre pour Bélégar", "pas « Lettre suivante » : " .. C(f, nil, true))
+  -- Aucun métier relevé pour le personnage connecté : rien n'est déduit, comme avant (« Ouvre Forge »), ni lettre ni « Personne ».
+  AzerothCommuneDB.chars[MOI].recipes = nil
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.etat == "ouvrir" and C(f) == "Ouvre Forge", "aucun métier relevé : " .. C(f))
   -- Aucun de mes personnages n'a la Forge (la recette, que personne ne connaît, entre dans l'arbre par l'option).
   poser({ { 2841, 32 }, { FLUX, 16 } }, nil, false)
   ns.db().options.unlearned = true
@@ -1252,44 +1272,89 @@ do
   assert(f.etat == "personne" and C(f, nil, true) == "Personne n'a la Forge", C(f))
   assert(C({ etat = "personne", recette = { profession = "Alchimie" } }) == "Personne n'a l'Alchimie")
   assert(C({ etat = "personne", recette = { profession = "Minage" } }) == "Personne n'a le Minage")
-  -- Le destinataire : le niveau le plus haut, le personnage connecté exclu ; personne : nil.
+  -- Le destinataire : le niveau le plus haut, le personnage connecté exclu ; personne : nil. Du même royaume, de la même
+  -- faction quand les fiches la donnent, et jamais un personnage sans nom lisible (« ? »).
   local D = ns.destinataireLettre
   local artisans = { { key = "moi", ranks = { Forge = 300 } }, { key = "z", ranks = { Forge = 100 } }, { key = "b", ranks = { Forge = 150, Minage = 1 } } }
   assert(D("Forge", artisans, "moi").key == "b" and D("Minage", artisans, "b") == nil and D("Couture", artisans, "moi") == nil)
+  artisans = { { key = "Player-6942-01", name = "Moi Dupont", ranks = {} }, { key = "Player-7000-02", name = "Ailleurs Dupont", ranks = { Forge = 300 } },
+    { key = "Player-6942-03", name = "?", ranks = { Forge = 250 } }, { key = "Player-6942-04", name = "Horde Dupont", ranks = { Forge = 200 } },
+    { key = "Player-6942-05", name = "Zoé Dupont", ranks = { Forge = 100 } } }
+  local factions = { ["Player-6942-01"] = "Alliance", ["Player-6942-04"] = "Horde" } -- Zoé : fiche sans faction, gardée
+  assert(D("Forge", artisans, "Player-6942-01", factions).name == "Zoé Dupont", "autre royaume, sans nom, autre faction : écartés")
+  assert(D("Forge", artisans, "Player-6942-01").name == "Horde Dupont", "faction inconnue : pas de tri")
   -- La découpe : une quantité qui dépasse une pile prend plusieurs pièces jointes, 12 par lettre (30 objets en piles de 2,
   -- plus une de 5 dont 2 pris : 15 pièces, 12 + 3).
   local piles = {}
   for i = 1, 14 do piles[i] = { sac = 1, emplacement = i, id = 7, count = 2 } end
   piles[15] = { sac = 2, emplacement = 1, id = 7, count = 5 }
   piles[16] = { sac = 2, emplacement = 2, id = 8, count = 9 } -- pas du projet : reste là
-  local l = ns.contenuLettre({ cases = { { kind = "item", id = 7, have = { 30, 0, 0, 0 }, made = 0 } } }, piles)
-  assert(#l == 2 and #l[1] == 12 and #l[2] == 3 and pieces({ l[2][3] }) == "7×2/5" and l[2][3].sac == 2, "découpe à 12")
+  local case = { kind = "item", id = 7, qty = 30, have = { 30, 0, 0, 0 }, made = 0 }
+  local l, detient = ns.contenuLettre({ cases = { case } }, piles)
+  assert(#l == 2 and #l[1] == 12 and #l[2] == 3 and pieces({ l[2][3] }) == "7×2/5" and l[2][3].sac == 2 and not detient, "découpe à 12")
+  -- Ce qui manque au destinataire seulement (il en a 26 sur 30 : 4), et rien d'une case confiée à un autre (horsBesoins).
+  l, detient = ns.contenuLettre({ cases = { case } }, piles, { [7] = 26 })
+  assert(#l == 1 and pieces(l[1]) == "7×2/2 7×2/2" and detient, "borné par ce qui lui manque")
+  l = ns.contenuLettre({ cases = { case }, horsBesoins = { [case] = true } }, piles)
+  assert(#l == 0, "case confiée : ne part pas")
   -- La pose dans la lettre du jeu : sans ses appels, un message, jamais d'erreur.
   local rates, raison
-  ns.poserLettre("Bélégar", "Dory", { {}, {} }, function(n, r) rates, raison = n, r end)
+  local function ouverte() return true end
+  local function fin(n, r) rates, raison = n, r end
+  ns.poserLettre("Bélégar Dupont", "Dory", { {}, {} }, ouverte, fin)
   assert(rates == 2 and raison == "Lettre du jeu introuvable", tostring(raison))
-  -- Avec : « À : » et le sujet, la pile coupée ou entière au curseur puis posée, pièce après pièce ; une pièce refusée
-  -- (elle reste au curseur) est comptée et le curseur vidé ; jamais d'envoi.
+  -- Avec : « À : » et le sujet, puis pièce après pièce, la pile relue, au curseur (entière ou coupée), posée dans un
+  -- emplacement libre, relue. Jamais d'envoi.
   local journal, curseur, jointes, apres = {}, nil, {}, C_Timer.After
   local function champ(nom) return { SetText = function(_, t) journal[#journal + 1] = nom .. "=" .. t end } end
+  local emplacements = { { 2841, 20 }, { 2841, 20 }, { FLUX, 1 }, { 7, 3 }, { 9, 4 }, { 10, 1 } } -- le sac 0, à l'instant de la pose
   SendMailNameEditBox, SendMailSubjectEditBox = champ("à"), champ("sujet")
   MailFrameTab_OnClick = function(_, i) journal[#journal + 1] = "onglet " .. i end
-  C_Container.SplitContainerItem = function(s, e, n) curseur = ("coupe %d:%d×%d"):format(s, e, n) end
-  C_Container.PickupContainerItem = function(s, e) curseur = ("pile %d:%d"):format(s, e) end
-  ClickSendMailItemButton = function(i) if curseur ~= "pile 0:3" then jointes[i], curseur = curseur, nil end end -- la 3e : refusée
-  GetSendMailItem = function(i) return jointes[i] end
+  C_Container.GetContainerItemInfo = function(_, e) return emplacements[e] and { itemID = emplacements[e][1], stackCount = emplacements[e][2] } end
+  C_Container.PickupContainerItem = function(_, e) curseur = { emplacements[e][1], emplacements[e][2] } end
+  C_Container.SplitContainerItem = function(_, e, n) curseur = { emplacements[e][1], e == 5 and 4 or n } end -- la 5e : le jeu prend toute la pile
+  ClickSendMailItemButton = function(i, retire)
+    if retire then jointes[i] = nil elseif curseur and curseur[1] ~= FLUX then jointes[i], curseur = curseur, nil end -- le catalyseur : refusé
+  end
+  GetSendMailItem = function(i) if jointes[i] then return "objet", jointes[i][1], 134, jointes[i][2] end end
   CursorHasItem = function() return curseur ~= nil end
   ClearCursor = function() curseur = nil end
   SendMail = function() error("Composants n'envoie jamais") end
   C_Timer.After = function(_, fn) fn() end
-  jointes[1] = "déjà là" -- un emplacement de pièce jointe pris : les libres seulement
-  ns.poserLettre("Bélégar", "Dory", { { sac = 0, emplacement = 1, n = 20, pile = 20 }, { sac = 0, emplacement = 2, n = 12, pile = 20 },
-    { sac = 0, emplacement = 3, n = 1, pile = 1 } }, function(n, r) rates, raison = n, r end)
-  assert(table.concat(journal, " ; ") == "onglet 2 ; à=Bélégar ; sujet=Dory", table.concat(journal, " ; "))
-  assert(jointes[2] == "pile 0:1" and jointes[3] == "coupe 0:2×12" and jointes[4] == nil and curseur == nil, "pile entière, pile coupée")
-  assert(rates == 1 and raison == nil, "une pièce non jointe : " .. tostring(rates))
-  for i = 1, 12 do jointes[i] = "pris" end
-  ns.poserLettre("Bélégar", "Dory", { {} }, function(n, r) rates, raison = n, r end)
+  jointes[1] = { 1, 1 } -- un emplacement de pièce jointe déjà pris : les libres seulement
+  local function piece(e, id, n, pile) return { sac = 0, emplacement = e, id = id, n = n, pile = pile } end
+  ns.poserLettre("Bélégar Dupont", "Dory", {
+    piece(1, 2841, 20, 20), -- pile entière
+    piece(2, 2841, 12, 20), -- pile coupée
+    piece(3, FLUX, 1, 1),   -- refusée par le jeu : elle reste au curseur, vidé
+    piece(4, 7, 5, 5),      -- l'emplacement a changé depuis le calcul (3 au lieu de 5) : pas prise
+    piece(5, 9, 2, 4),      -- le jeu joint 4 au lieu de 2 : retirée de la lettre
+    piece(6, 10, 1, 1),     -- dans l'emplacement libre suivant
+  }, ouverte, fin)
+  assert(table.concat(journal, " ; ") == "onglet 2 ; à=Bélégar Dupont ; sujet=Dory", table.concat(journal, " ; "))
+  local function jointe(i) return jointes[i] and jointes[i][1] .. "×" .. jointes[i][2] end
+  assert(jointe(2) == "2841×20" and jointe(3) == "2841×12" and jointe(4) == "10×1" and jointe(5) == nil and curseur == nil,
+    "pile entière, pile coupée, la dernière : " .. tostring(jointe(4)))
+  assert(rates == 3 and raison == nil, "trois pièces non jointes : " .. tostring(rates))
+  -- La boîte se ferme pendant la pose, ou une nouvelle pose commence : elle s'arrête, curseur vidé, sans rappeler fin.
+  local file = {}
+  C_Timer.After = function(_, fn) file[#file + 1] = fn end
+  local la = true
+  jointes, rates = {}, nil
+  ns.poserLettre("Bélégar Dupont", "Dory", { piece(1, 2841, 20, 20), piece(2, 2841, 12, 20) }, function() return la end, fin)
+  la, curseur = false, { 1, 1 }
+  table.remove(file, 1)()
+  assert(#file == 0 and curseur == nil and jointes[2] == nil and rates == nil, "boîte fermée : plus rien n'est pris")
+  jointes = {}
+  ns.poserLettre("Bélégar Dupont", "Dory", { piece(1, 2841, 20, 20), piece(2, 2841, 12, 20) }, ouverte, fin)
+  local ancienne = table.remove(file, 1)
+  ns.poserLettre("Bélégar Dupont", "Dory", { piece(6, 10, 1, 1) }, ouverte, fin)
+  ancienne()
+  assert(#file == 1 and jointe(2) == "10×1" and jointes[3] == nil and rates == nil, "nouvelle pose : l'ancienne s'arrête, sa 2e pièce n'est pas prise")
+  table.remove(file, 1)()
+  assert(rates == 0, "la nouvelle finit")
+  for i = 1, 12 do jointes[i] = { 1, 1 } end
+  ns.poserLettre("Bélégar Dupont", "Dory", { {} }, ouverte, fin)
   assert(rates == 1 and raison == "Lettre pleine : clique Envoyer", tostring(raison))
   SendMailNameEditBox, SendMailSubjectEditBox, MailFrameTab_OnClick, ClickSendMailItemButton = nil, nil, nil, nil
   GetSendMailItem, CursorHasItem, ClearCursor, SendMail, C_Timer.After = nil, nil, nil, nil, apres
