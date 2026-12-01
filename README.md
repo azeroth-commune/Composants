@@ -106,6 +106,9 @@ local res = C.Arbre(p, sansStock, apports)
 -- res = { roots (le plan de chaque ligne), cases, caseDe (["T<i>"] ligne i, ["I<id>"] un objet), liens, total, incomplete,
 --   valeur (Valeur à l'HV : ses objets au prix le plus bas, nil sans prix), rapporte (nil si coût incomplet),
 --   blocs (un par métier : key, step, cases, deliver, qty, inputs, crafters, best), blocDe[métier], livraisons, market }
+-- Ce qui reste à acheter à l'HV, pour chaque projet pas fini (ni Brouillon ni Transformations), comme la liste
+-- d'Auctionator des Besoins : sans la Récolte ni ce qu'un marchand vend. Calcule l'arbre de chaque projet (pas à chaque frame).
+C.AAcheter()                 -- { { projet = nom, id = itemID, qte = quantité qui manque }, … }
 -- Signal et fenêtre
 C.QuandChange(function(p, quoi) end) -- après chaque modification : "nouveau", "lignes", "choix", "nom", "tenu", "phase", "supprime"
 C.Ouvrir(id)                 -- la fenêtre, sur le projet id (ou celui affiché), dans la vue de sa phase

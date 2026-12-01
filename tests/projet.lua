@@ -662,3 +662,47 @@ test("la grande vue agrandie : l'arbre s'étale sur la largeur gagnée ; le titr
     Composants.Rafraichir()
     assertTrue(apres > avant + 200, ("l'arbre s'étale : %d → %d"):format(avant, apres))
 end) end)
+
+-- Composants.AAcheter (Negoce#87) : ce qui reste à acheter à l'HV, projet par projet, pour la Surveillance du Négoce ;
+-- une ligne passée en Récolte, réunie dans les sacs ou d'un projet fini n'y est plus. Du minerai d'étain (pas de recette) ;
+-- les sacs, la banque et le courrier sont ceux du test.
+test("Composants.AAcheter : ce qui manque par projet, sans Récolte, sans projet fini", function() sansRecettes(function()
+    local moi = UnitGUID("player")
+    local sacs = {}
+    local G = { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, fiche = AzerothCommuneDB.chars[moi], recolte = ComposantsDB.recolte }
+    local function items(t) local out = {} for id, n in pairs(t) do out[#out + 1] = { id = id, count = n } end return { b = { items = out } } end
+    AzerothCommune.Conteneurs = function(garder) return garder("Backpack") and items(sacs) or {} end
+    C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+    AzerothCommuneDB.chars[moi] = setmetatable({}, { __index = function(_, k)
+        if k == "bank" then return items({}) elseif k == "mail" then return {} end
+        return G.fiche and G.fiche[k]
+    end })
+    ComposantsDB.recolte = nil
+    local p = Composants.NouveauProjet({ name = "Minerai pour Négoce", lines = { { id = 2771, qty = 4 } } })
+    local function ligne()
+        for _, a in ipairs(Composants.AAcheter()) do
+            assertTrue(a.projet ~= "Brouillon" and a.projet ~= "Transformations", "pas de projet de passage")
+            if a.projet == p.name and a.id == 2771 then return a end
+        end
+    end
+    local ok, err = pcall(function()
+        assertType("function", Composants.AAcheter)
+        local a = ligne()
+        assertNotNil(a, "le minerai à acheter, au nom du projet")
+        assertEquals(4, a.qte)
+        sacs = { [2771] = 1 }
+        assertEquals(3, ligne().qte, "ce qui manque encore")
+        ComposantsDB.recolte = { [2771] = true }
+        assertNil(ligne(), "passé en Récolte : plus à acheter")
+        ComposantsDB.recolte = nil
+        sacs = { [2771] = 4 }
+        assertNil(ligne(), "réuni : plus rien à acheter")
+        sacs = {}
+        p.phase = "fini"
+        assertNil(ligne(), "projet fini : rien")
+    end)
+    AzerothCommune.Conteneurs, C_Item.GetItemCount, AzerothCommuneDB.chars[moi] = G.Conteneurs, G.GetItemCount, G.fiche
+    ComposantsDB.recolte = G.recolte
+    if Composants.Projet(p.id) then Composants.Supprimer(p.id) end
+    if not ok then error(err, 0) end
+end) end)
