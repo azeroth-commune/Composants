@@ -796,7 +796,7 @@ print("Composants : signal « ce projet a changé » OK")
 -- L'API publique (README.md) : le global Composants, rien d'autre.
 do
   local API = { "NouveauProjet", "Projet", "Projets", "Renommer", "Supprimer", "Ajouter", "Quantite", "Retirer", "Choix", "Peut",
-    "Tenir", "Arbre", "QuandChange", "Ouvrir", "Rafraichir", "Emplacements" }
+    "Tenir", "Arbre", "AAcheter", "QuandChange", "Ouvrir", "Rafraichir", "Emplacements" }
   local n = 0
   for _ in pairs(Composants) do n = n + 1 end
   for _, f in ipairs(API) do assert(type(Composants[f]) == "function", "Composants." .. f) end
