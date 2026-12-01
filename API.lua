@@ -37,6 +37,20 @@ Composants = {
   -- stock déduit (ce que verrait un artisan) ; sinon les options du calcul (réglages). apports = { [id] = true } facultatif : ces
   -- cases sortent de l'arbre. Renvoie { roots, cases, caseDe, liens, blocs, blocDe, livraisons, total, incomplete, market }.
   Arbre = function(p, sansStock, apports) return ns.projetArbre(p, sansStock and { unlearned = true } or nil, apports) end,
+  -- Ce qui reste à acheter à l'HV pour chaque projet pas fini (ni Brouillon ni Transformations) : le calcul de la liste
+  -- d'Auctionator des Besoins (sans la Récolte ni ce qu'un marchand vend), projet par projet, dans l'ordre de la liste.
+  -- { { projet = nom, id = itemID, qte = n }, … }. Calcule l'arbre de chaque projet : sur un rafraîchissement, pas à chaque frame.
+  AAcheter = function()
+    local out = {}
+    for _, p in ipairs(ns.db().projets) do
+      if not ns.estPassage(p) and ns.phase(p) ~= "fini" then
+        for _, a in ipairs(ns.achatsHV((ns.orderNeeds(ns.besoinsArbre(p))))) do
+          out[#out + 1] = { projet = p.name, id = a.id, qte = a.qty }
+        end
+      end
+    end
+    return out
+  end,
   -- « Ce projet a changé » : fn(p, quoi), quoi = "nouveau", "lignes", "choix", "nom", "tenu", "phase" ou "supprime".
   QuandChange = function(fn) ns.quandChange(fn) end,
   -- La fenêtre : ouverte sur le projet id (ou celui affiché), dans la vue de sa phase ; redessinée (un autre add-on a changé
