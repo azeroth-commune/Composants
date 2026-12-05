@@ -250,3 +250,21 @@ test("Phases : le fournisseur refuse Lancer (le bouton le dit, le fil ne le cont
         Composants.Supprimer(p.id)
     end, { lancer = function() return refus end, fini = function() return fini end })
 end)
+
+test("une matière partagée avec un bloc confié : la case et les Besoins disent ma part (#56)", function()
+    -- La pointe de bouclier (Forge, confiée) prend 6 barres de fer, les 2 contrefiches (Ingénierie, à moi) 4.
+    local p = Composants.NouveauProjet({ name = "Partagé", lines = { { id = 6042, qty = 1 }, { id = 4387, qty = 2 } } })
+    Composants.Choix(p, 6042, "fabriquer"); Composants.Choix(p, 4387, "fabriquer"); Composants.Choix(p, 3575, "acheter")
+    avecFaux({ Forge = true }, nil, function()
+        Composants.Ouvrir(p.id)
+        local barre
+        for _, c in ipairs(cases()) do if c.node.id == 3575 then barre = c.node end end
+        assertNotNil(barre, "la case des barres, dessinée")
+        assertEquals(4, barre.qty, "la case dit ma part")
+        bouton("Lancer"):Click()
+        local l = lignesBesoins()[3575]
+        assertNotNil(l, "une ligne des Besoins")
+        assertTrue((l.count:GetText() or ""):find("/4$") ~= nil, "les Besoins aussi : " .. tostring(l.count:GetText()))
+    end)
+    Composants.Supprimer(p.id)
+end)

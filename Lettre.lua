@@ -35,7 +35,7 @@ function ns.detenuPar(guid)
 end
 
 -- Le contenu : pour chaque case du reste de l'arbre res (celui des Besoins ; sauf les objets du projet eux-mêmes, déjà
--- faits, et la part confiée à un autre, res.horsBesoins), la part « sacs » que le calcul prend (have[1] : jamais la pile
+-- faits, et la part confiée à un autre, res.horsBesoins : ma part seulement, ns.maPart), la part « sacs » que le calcul prend (have[1] : jamais la pile
 -- entière, une ligne incomplète part avec ce qu'il y a), bornée par ce qui manque encore au destinataire : ce qu'il faut
 -- de la case moins ce qu'il détient déjà (chez = { [objet] = nombre }, ns.detenuPar) ; le calcul puise dans les sacs avant
 -- les autres personnages, un surplus des sacs ne doit pas repartir. Plus un exemplaire du patron de chaque recette du
@@ -54,11 +54,13 @@ function ns.contenuLettre(res, emplacements, chez)
     n = math.min(n, math.max(0, besoin - a))
     if n > 0 then veut[id], ordre[#ordre + 1] = n, id end
   end
-  for _, n in ipairs(res.cases) do
-    if n.kind ~= "target" and not hors[n] then ajouter(n.id, n.have[1], n.qty - n.made) end
+  for _, c in ipairs(res.cases) do
+    local n = ns.maPart(c, hors[c]) -- ma part seulement (nil : sortie en entier)
+    if n and n.kind ~= "target" then ajouter(n.id, n.have[1], n.qty - n.made) end
   end
-  for _, n in ipairs(res.cases) do
-    local patron = n.made > 0 and not hors[n] and n.recipe and (n.recipe.patron or ns.recipeItem(n.recipe.name or ""))
+  for _, c in ipairs(res.cases) do
+    local n = ns.maPart(c, hors[c])
+    local patron = n and n.made > 0 and n.recipe and (n.recipe.patron or ns.recipeItem(n.recipe.name or ""))
     if patron then ajouter(patron, 1, 1) end
   end
   local lettres, k = {}, 0

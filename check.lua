@@ -636,7 +636,7 @@ do
     "la part confiée : marteau et cuirasse ; ni le bronze (du minage) ni la perle (donnée)")
   assert(ns.partDesBlocs(res, confies)[res.caseDe.I5500], "la part des blocs, elle, garde la perle")
   local fen = io.open("Composants/Fenetre.lua"):read("*a")
-  for _, mot in ipairs({ "aDonner", "partConfiee", "\"clos\"", "f.clos", "\"apports\"", "pcall(fn" }) do
+  for _, mot in ipairs({ "aDonner", "function ns.partConfiee", "\"clos\"", "f.clos", "\"apports\"", "pcall(fn" }) do
     assert(not fen:find(mot, 1, true), "plus dans la fenêtre : " .. mot)
   end
   local bes = io.open("Composants/Besoins.lua"):read("*a")
@@ -646,6 +646,60 @@ do
   Composants.Supprimer(p.id)
 end
 print("Composants : l'emplacement des Besoins (part confiée, aDonner, clos ; lancer, fini) OK")
+
+-- Une matière partagée avec un bloc commandé (Composants#56, CONTEXT.md, Besoins) : seule ma part dans mes Besoins. Le
+-- marteau (Forge, confiée) prend 10 bronzes, le tube (Ingénierie, à moi) 4 ; le bronze est acheté.
+do
+  local function poser(sacs)
+    donnees({ hv = mk, sacs = sacs, recettes = {
+      [1] = { name = "Marteau", output = 5541, profession = "Forge", reagents = { { id = 2841, qty = 10 }, { id = 5500, qty = 1 } } },
+      [4] = { name = "Tube en bronze", output = 4371, profession = "Ingénierie", reagents = { { id = 2841, qty = 4 } } } },
+      metiers = { [MOI] = { Forge = { rang = 100, connues = ens({ 1 }) }, ["Ingénierie"] = { rang = 100, connues = ens({ 4 }) } } } })
+  end
+  mk[4371] = { tiers = { { price = 99999, qty = 9 } } }
+  poser({ [2841] = 1 })
+  local p = ns.nouveauProjet({ name = "Partagé", lines = { { id = 5541, qty = 1 }, { id = 4371, qty = 1 } } })
+  ns.projetChoix(p, 2841, "acheter")
+  local donne
+  local avant = Composants.Emplacements({ confie = function(_, b) return b and b.key == "Forge" end, aDonner = function() return donne end })
+  local function ligne(id)
+    for _, r in ipairs((ns.orderNeeds(ns.besoinsArbre(p, TOUT)))) do if r.id == id then return r end end
+  end
+  local r = ligne(2841)
+  assert(r and r.required == 4 and r.need == 3, ("ma part : 4 bronzes, 3 à acheter (%s, %s)"):format(r and r.required, r and r.need))
+  assert(r.cost == commune.PrixAchat(2841, 3), "le coût : 3 bronzes")
+  assert(not ligne(5500), "la perle, au marteau seul, sort entière")
+  local achat
+  for _, a in ipairs(Composants.AAcheter()) do if a.projet == "Partagé" and a.id == 2841 then achat = a.qte end end
+  assert(achat == 3, "AAcheter : la même quantité, " .. tostring(achat))
+  -- Le dessin : la case du bronze dit ma part, et le contrat de la forge n'y est plus relié.
+  local res = ns.besoinsArbre(p, TOUT)
+  local g = ns.dessinArbre(res, { Forge = true }, res.horsBesoins)
+  local bronze, relie
+  for _, n in ipairs(g.nodes) do if n.key == "I2841" then bronze = n end end
+  for _, e in ipairs(g.edges) do if e.to.key == "I2841" and e.from.key == "T1" then relie = true end end
+  assert(bronze and bronze.qty == r.required and not relie, "la case dessinée : 4, sans lien au contrat")
+  -- La Lettre : ma part seulement (6 en sac, 4 partent).
+  poser({ [2841] = 6 })
+  res = ns.besoinsArbre(p, TOUT)
+  local l = ns.contenuLettre(res, { { sac = 0, emplacement = 1, id = 2841, count = 6 } })
+  assert(#l == 1 and #l[1] == 1 and l[1][1].n == 4, "la Lettre emporte ma part : " .. tostring(l[1] and l[1][1] and l[1][1].n))
+  -- Les bronzes donnés à l'artisan : entiers, et reliés au contrat.
+  donne = { [2841] = true }
+  r = ligne(2841)
+  assert(r.required == 14 and r.need == 8, "donnés : 14, 8 à acheter")
+  res = ns.besoinsArbre(p, TOUT)
+  g = ns.dessinArbre(res, { Forge = true }, res.horsBesoins)
+  relie = false
+  for _, n in ipairs(g.nodes) do if n.key == "I2841" then bronze = n end end
+  for _, e in ipairs(g.edges) do if e.to.key == "I2841" and e.from.key == "T1" then relie = true end end
+  assert(bronze.qty == 14 and relie, "donnés : la case dit 14, reliée au contrat")
+  Composants.Emplacements(avant)
+  Composants.Supprimer(p.id)
+  mk[4371] = nil
+  blocsDonnees()
+end
+print("Composants : matière partagée avec un bloc commandé, ma part seulement OK")
 
 -- Suggestions : la barre de recherche du socle (AzerothCommune#60), plus de copie ni d'index d'objets à Composants.
 local fen = io.open("Composants/Fenetre.lua"):read("*a")
@@ -1294,7 +1348,7 @@ do
   -- Ce qui manque au destinataire seulement (il en a 26 sur 30 : 4), et rien d'une case confiée à un autre (horsBesoins).
   l, detient = ns.contenuLettre({ cases = { case } }, piles, { [7] = 26 })
   assert(#l == 1 and pieces(l[1]) == "7×2/2 7×2/2" and detient, "borné par ce qui lui manque")
-  l = ns.contenuLettre({ cases = { case }, horsBesoins = { [case] = true } }, piles)
+  l = ns.contenuLettre({ cases = { case }, horsBesoins = { [case] = 30 } }, piles)
   assert(#l == 0, "case confiée : ne part pas")
   -- La pose dans la lettre du jeu : sans ses appels, un message, jamais d'erreur.
   local rates, raison

@@ -136,15 +136,17 @@ function ns.patronEnSac(recette)
 end
 
 -- La liste des besoins : ce qui ne se fabrique pas dans l'arbre (acheté ou déjà en stock, même la part en stock d'une case
--- en partie fabriquée ; ni une case fournie par un autre, ni la part confiée, res.horsBesoins), avec combien il en faut et
+-- en partie fabriquée ; ni une case fournie par un autre, ni la part confiée, res.horsBesoins : d'une matière partagée
+-- avec un bloc confié, ma part seulement, ns.maPart), avec combien il en faut et
 -- combien on en a, une ligne par objet (ligne du projet et composant d'une autre additionnés) ; puis les recettes pas
 -- apprises, une fois chacune.
 function ns.orderNeeds(res)
   local rows, recipes, rowOf, seen = {}, {}, {}, {}
   local hors = res.horsBesoins or {}
-  for _, n in ipairs(res.cases) do
-    local required = n.qty - n.made
-    if required > 0 and (n.apport or 0) == 0 and not hors[n] then
+  for _, c in ipairs(res.cases) do
+    local n = ns.maPart(c, hors[c]) -- (nil : sortie en entier)
+    local required = n and n.qty - n.made or 0
+    if required > 0 and (n.apport or 0) == 0 then
       local r = rowOf[n.id]
       if not r then
         r = { id = n.id, required = 0, have = { 0, 0, 0, 0 }, need = 0, cost = 0 }
@@ -154,7 +156,7 @@ function ns.orderNeeds(res)
       for i = 1, 4 do r.have[i] = r.have[i] + n.have[i] end
       r.unpriced, r.how = r.unpriced or n.unpriced, n.how or r.how
     end
-    if n.made > 0 and n.unknown and n.recipe and not seen[n.recipe.name] and not hors[n] then
+    if n and n.made > 0 and n.unknown and n.recipe and not seen[n.recipe.name] then
       seen[n.recipe.name] = true
       -- l'objet qui l'apprend (le patron de la base des recettes, sinon par le nom) ; aucun : elle s'apprend chez un maître
       recipes[#recipes + 1] = { name = n.recipe.name, item = n.recipe.patron or ns.recipeItem(n.recipe.name), product = n.id,

@@ -136,14 +136,15 @@ end
 -- confies (facultatif) = { [métier] = true } : ces blocs (confiés, l'emplacement du bloc) se réduisent à une seule case
 -- (ns.reduire) ; grp.case = elle, à la place de leurs cases.
 -- Un bloc confié : sa case la plus haute (une ligne du projet, sinon ce qu'il livre à un autre bloc) le représente ; ses
--- autres cases s'y fondent, et sa part (la part des blocs du Projet, ns.partDesBlocs : ce qui n'est fabriqué ou acheté que
--- pour lui) sort du dessin. Les liens passent par elle, un seul par paire de cases, sans quantité quand plusieurs s'y
--- fondent. Rend les cases et les liens à dessiner (les mêmes tables quand rien n'est confié).
--- ponytail: une matière prise à la fois par un bloc confié et par un autre reste entière (la part de l'artisan n'en est
--- pas retranchée) ; à compter lien par lien si ça gêne.
-function ns.reduire(res, confies)
+-- autres cases s'y fondent, et la part confiée (part = { [case] = n }, ns.partConfiee ; à défaut la part des blocs,
+-- ns.partDesBlocs) sort du dessin : une case en entier, ou seulement la part de l'artisan d'une matière partagée (la case
+-- dit ma part, ns.maPart, et le bloc confié n'y est plus relié). Les liens passent par elle, un seul par paire de cases,
+-- sans quantité quand plusieurs s'y fondent. Rend les cases et les liens à dessiner (les mêmes tables quand rien n'est
+-- confié).
+function ns.reduire(res, confies, part)
   if not (confies and next(confies)) then return res.cases, res.liens end
-  local part, bloc, rep = ns.partDesBlocs(res, confies), {}, {}
+  part = part or ns.partDesBlocs(res, confies)
+  local bloc, rep = {}, {}
   for _, grp in ipairs(res.blocs) do
     for _, n in ipairs(grp.cases) do bloc[n] = grp.key end
     if confies[grp.key] then
@@ -152,26 +153,29 @@ function ns.reduire(res, confies)
       grp.case = rep[grp.key]
     end
   end
-  local vers = {} -- vers[n] = la case qui la dessine (elle-même, la case de son bloc confié), nil = sortie du dessin
+  -- vers[n] = ce qui la dessine (elle-même ou sa part, la case de son bloc confié), nil = sortie du dessin ; soi[n] = elle
+  -- n'est pas fondue dans une autre.
+  local vers, soi = {}, {}
   for _, n in ipairs(res.cases) do
-    if rep[bloc[n]] then vers[n] = rep[bloc[n]] elseif not part[n] then vers[n] = n end
+    local r = rep[bloc[n]]
+    if r then vers[n] = r else vers[n] = ns.maPart(n, part[n]) end
+    soi[n] = not r or r == n
   end
   local list, edges, vu = {}, {}, {}
-  for _, n in ipairs(res.cases) do if vers[n] == n then list[#list + 1] = n end end
+  for _, n in ipairs(res.cases) do if vers[n] and soi[n] then list[#list + 1] = vers[n] end end
   for _, e in ipairs(res.liens) do
     local f, t = vers[e.from], vers[e.to]
-    local k = f and t and f ~= t and (f.key .. ">" .. t.key)
+    local k = f and t and f ~= t and not (rep[bloc[e.from]] and not bloc[e.to] and part[e.to]) and (f.key .. ">" .. t.key)
     if k and not vu[k] then
       vu[k] = true
-      edges[#edges + 1] = { from = f, to = t, livraison = e.livraison,
-        qty = (f == e.from and t == e.to) and e.qty or nil }
+      edges[#edges + 1] = { from = f, to = t, livraison = e.livraison, qty = soi[e.from] and soi[e.to] and e.qty or nil }
     end
   end
   return list, edges
 end
 
-function ns.dessinArbre(res, confies)
-  local list, edges = ns.reduire(res, confies)
+function ns.dessinArbre(res, confies, part)
+  local list, edges = ns.reduire(res, confies, part)
   -- La bande de chaque case : son bloc ; une ligne fabrication finie reste dans son étape ; sinon celle de son premier
   -- parent (ce qui n'est pas fabriqué sous un bloc y est rattaché), le reste (acheté ou en stock) sans parent.
   local blocOf, premier, bandeDe = {}, {}, {}
@@ -525,8 +529,8 @@ local function refresh()
   -- L'emplacement du bloc : les blocs confiés, chacun réduit à une case ; le projet entier confié, une seule case en tout.
   local p = projet()
   local f = ns.fournisseurDe(p) -- l'emplacement du bloc : le fournisseur y dessine (ns.demander, Projet.lua)
-  local entier, confies = ns.confies(p, res)
-  local g = ns.dessinArbre(entier and { cases = {}, liens = {}, blocs = {}, livraisons = {}, caseDe = {} } or res, confies)
+  local part, entier, confies = ns.partConfiee(p, res) -- la case d'une matière partagée dit ma part, comme les Besoins
+  local g = ns.dessinArbre(entier and { cases = {}, liens = {}, blocs = {}, livraisons = {}, caseDe = {} } or res, confies, part)
   if entier then g.height = NODE_H end
   local roots, total, incomplete = res.roots, res.total, res.incomplete
   frame.syncProjet()
