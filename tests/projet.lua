@@ -1,6 +1,9 @@
 -- Tests d'intégration dans wow-ui-sim (tools/sim.sh test Composants) : Composants chargé avec le socle Azeroth Commune dans
 -- l'interface Forever simulée, avec ou sans Handshake selon les racines du simulateur. Les blocs viennent de la base des
--- recettes du socle (sa réserve, AzerothCommune/RecettesReserve.lua, générée, hors du repo : à copier dans un worktree).
+-- recettes du socle (sa réserve, AzerothCommune/RecettesReserve.lua, générée, hors du repo : à copier dans un worktree). Les
+-- données relevées d'un test sont données au socle par son adapter (AzerothCommuneTest.remplir, en forme des réponses de ses
+-- questions) ; chaque test repart du socle d'origine.
+local AC = AzerothCommuneTest
 local function tous(f, ok, out)
     out = out or {}
     for _, c in ipairs({ f:GetChildren() }) do
@@ -95,21 +98,20 @@ test("Composants se charge : son global, sa commande, ses données propres", fun
     for _, k in ipairs({ "recipes", "chars", "items", "market" }) do assertNil(ComposantsDB[k]) end
 end)
 
--- Composants lit ses données par le socle : ses souscriptions sont datées de ce chargement, et les inventaires sont rangés
--- par GUID (repris de tests/releves.lua de Handshake, parti avec l'arbre, Handshake#39).
-test("Composants souscrit à ses types de données ; mon perso par son GUID dans les inventaires", function()
-    for _, t in ipairs({ "recettes connues", "base des recettes", "inventaires", "métiers et compétences", "marchands", "objets", "cours de l'HV" }) do
-        assertType("number", AzerothCommuneDB.souscriptions[t])
-        assertTrue(time() - AzerothCommuneDB.souscriptions[t] < 600, t)
-    end
-    local lib = AzerothCommune
-    local d = lib:Lire("inventaires", "tous")
-    if not d then SlashCmdList.AZEROTHCOMMUNE("") d = lib:Lire("inventaires", "tous") end -- /ac : relevé tout de suite
-    assertNotNil(d, "inventaires relevés (Composants y souscrit)")
-    local n = 0
-    for cle in pairs(d.persos) do n = n + 1; assertTrue(cle:find("^Player%-") ~= nil, "clé " .. cle) end
-    assertTrue(n > 0, "au moins mon perso")
-    assertNotNil(d.persos[UnitGUID("player")], "mon perso sous mon GUID")
+-- Composants lit ses données par les questions du socle (ADR 0005 de l'atelier) : mon inventaire (sacs, banque, courrier),
+-- celui d'un autre de mes persos, ce qui reste à acheter.
+test("Composants lit ses données par les questions du socle : mes sacs, ma banque, mon courrier, un autre perso", function()
+    local moi, ALT = UnitGUID("player"), "Player-" .. AzerothCommune.Royaume() .. "-00000A17"
+    AC.remplir({ personnages = { [ALT] = { nom = "Alt Dupont" } },
+        inventaires = { [moi] = { [2770] = { sacs = 3, banque = 2, courrier = 1 } }, [ALT] = { [2770] = { sacs = 1 } } } })
+    local p = Composants.NouveauProjet({ name = "Lu par le socle", lines = { { id = 2770, qty = 10 } } })
+    local ok, err = pcall(function()
+        local qte
+        for _, a in ipairs(Composants.AAcheter()) do if a.projet == p.name and a.id == 2770 then qte = a.qte end end
+        assertEquals(3, qte, "10 − 3 dans les sacs, 2 à la banque, 1 au courrier, 1 chez un autre perso")
+    end)
+    Composants.Supprimer(p.id)
+    if not ok then error(err, 0) end
 end)
 
 test("projet de démo : l'arbre et ses blocs, la colonne passe d'un projet à l'autre", function() sansRecettes(function()
@@ -145,20 +147,18 @@ local function ligneProjet()
     end
 end
 test("valeur à l'HV : sur la ligne du projet, seulement quand ses objets ont un prix", function() sansRecettes(function()
-    local avant, h = AzerothCommuneMarket, AzerothCommune.MaisonHV()
     local ok, err = pcall(function()
-        AzerothCommuneMarket = { [h] = { scanned = "test", items = {} } }
+        AC.remplir({ cours = {}, scan = "test" })
         SlashCmdList.COMPOSANTS("demo ceinture")
         local t = ligneProjet()
         assertNotNil(t, "la ligne du projet")
         assertNil(t:find("vaut", 1, true), "sans prix : pas de valeur")
-        AzerothCommuneMarket = { [h] = { scanned = "test", items = { [10721] = { min = 150000, qty = 1 }, [4264] = { min = 50000, qty = 1 } } } }
+        AC.remplir({ cours = { [10721] = { min = 150000, qty = 1 }, [4264] = { min = 50000, qty = 1 } }, scan = "test" })
         Composants.Rafraichir()
         t = ligneProjet()
         assertNotNil(t:find("vaut .* à l'HV · "), t)
         assertTrue(t:find("rapporte", 1, true) ~= nil or t:find("coût incomplet", 1, true) ~= nil, t)
     end)
-    AzerothCommuneMarket = avant
     if not ok then error(err, 0) end
 end) end)
 
@@ -212,6 +212,8 @@ test("Ctrl+clic droit sur un objet : il entre dans le Brouillon, pas dans le pro
 end) end)
 
 test("le Brouillon : en tête de la colonne ; Lancer en fait un projet en Réunir, la petite vue seule", function() sansRecettes(function()
+    -- Le nom de la barre (le relevé des objets du simulateur dit « Unknown ») : par l'adapter.
+    AC.remplir({ objets = { [2841] = { nom = "Barre de bronze" } } })
     SlashCmdList.COMPOSANTS("demo ceinture")
     local nb = #ComposantsDB.projets
     assertEquals("Brouillon", entrees()[1].nom:GetText(), "en tête de la colonne")
@@ -302,23 +304,31 @@ end) end)
 
 -- Réunir → Fabriquer tout seul quand tout est dans les sacs ; la banque dit où le trouver, elle ne suffit pas ; jamais de
 -- retour tout seul ; Fini gardé après la vente ; le fil va partout ; « Clore » supprime. 4 barres d'étain à fondre (Fonte de
--- l'étain, réserve du socle) ; les sacs et la banque sont ceux du test, la vue recalculée par Composants.Rafraichir.
+-- l'étain, réserve du socle) ; les sacs, la banque, le courrier et la recette connue sont ceux du test, donnés au socle par son
+-- adapter (poser), la vue recalculée par Composants.Rafraichir.
+local function lieux(moi, t) -- t = { sacs = { [id] = n }, banque = …, courrier = … } : l'inventaire de moi, en forme de la réponse
+    local inv = {}
+    for lieu, objets in pairs(t) do
+        for id, n in pairs(objets) do inv[id] = inv[id] or {}; inv[id][lieu] = n end
+    end
+    return { [moi] = inv }
+end
+local function cleProduit(id) -- la clé de la recette qui fabrique id (réserve du socle)
+    for k, r in pairs(AzerothCommune.BaseDesRecettes() or {}) do if r.output == id then return k end end
+end
 test("Réunir → Fabriquer quand tout est dans les sacs, pas à la banque ; Fini gardé ; le fil ; Clore", function() sansRecettes(function()
     local moi = UnitGUID("player")
     local sacs, banque = {}, { [2771] = 4 }
-    local G = { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, fiche = AzerothCommuneDB.chars[moi] }
-    local function items(t) local out = {} for id, n in pairs(t) do out[#out + 1] = { id = id, count = n } end return { b = { items = out } } end
-    AzerothCommune.Conteneurs = function(garder) return garder("Backpack") and items(sacs) or {} end
+    local G = { GetItemCount = C_Item.GetItemCount }
     C_Item.GetItemCount = function(id) return sacs[id] or 0 end
-    AzerothCommuneDB.chars[moi] = setmetatable({}, { __index = function(_, k) if k == "bank" then return items(banque) end return G.fiche and G.fiche[k] end })
     -- La Fonte de l'étain : à apprendre, puis connue (une recette à apprendre retient en Réunir, comme un composant).
-    local connue, cle = false, nil
-    for k, r in pairs(AzerothCommune:Lire("base des recettes") or {}) do if r.output == 3576 then cle = k end end
-    G.Lire = AzerothCommune.Lire
-    AzerothCommune.Lire = function(self, t, ...)
-        if t == "recettes connues" then return { persos = connue and { [moi] = { Minage = { known = { [cle] = 1 } } } } or {} } end
-        return G.Lire(self, t, ...)
+    AC.remplir({})
+    local connue, cle = false, cleProduit(3576)
+    local function poser()
+        AC.remplir({ inventaires = lieux(moi, { sacs = sacs, banque = banque }),
+            metiers = connue and { [moi] = { Minage = { rang = 75, connues = { [cle] = true } } } } or nil })
     end
+    poser()
     local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
     local ok, err = pcall(function()
         Composants.Ouvrir(p.id)
@@ -329,6 +339,7 @@ test("Réunir → Fabriquer quand tout est dans les sacs, pas à la banque ; Fin
         assertEquals("0/4", ligne.count:GetText(), "rien dans les sacs")
         assertEquals("reunir", p.phase, "à la banque : on reste en Réunir")
         sacs, banque = { [2771] = 4 }, {}
+        poser()
         Composants.Rafraichir()
         assertEquals("reunir", p.phase, "dans les sacs, mais la recette à apprendre : on reste en Réunir")
         -- Une recette de maître (aucun objet ne l'apprend) : « Apprendre : … chez le maître », pas un objet jamais vu.
@@ -338,6 +349,7 @@ test("Réunir → Fabriquer quand tout est dans les sacs, pas à la banque ; Fin
         assertEquals("chez le maître", rec.count:GetText())
         assertTrue((rec.info or ""):find("maître de Minage", 1, true) ~= nil, rec.info or "")
         connue = true
+        poser()
         Composants.Rafraichir()
         assertEquals("fabriquer", p.phase, "dans les sacs, recette connue : Fabriquer tout seul")
         assertTrue(ComposantsFrame:IsShown() and not ComposantsBesoinsFrame:IsShown(), "la grande vue")
@@ -345,9 +357,11 @@ test("Réunir → Fabriquer quand tout est dans les sacs, pas à la banque ; Fin
         assertTrue(not enCours(fil(ComposantsFrame, "Préparer")) and not enCours(fil(ComposantsFrame, "Réunir")), "une seule phase en cours")
         assertNil(filFini(ComposantsFrame), "pas Fini : pas de « Fini »")
         sacs, banque = {}, { [2771] = 4 }
+        poser()
         Composants.Rafraichir()
         assertEquals("fabriquer", p.phase, "rangé à la banque : pas de retour en Réunir")
         sacs, banque = { [3576] = 4 }, {}
+        poser()
         Composants.Rafraichir()
         assertEquals("fini", p.phase, "les barres fondues : Fini")
         assertNotNil(filFini(ComposantsFrame), "Fini : « › Fini » au bout du fil")
@@ -355,6 +369,7 @@ test("Réunir → Fabriquer quand tout est dans les sacs, pas à la banque ; Fin
         assertTrue(ComposantsFrame.clore and ComposantsFrame.clore:IsVisible(), "« Clore »")
         assertEquals("Clore", ComposantsFrame.clore:GetText())
         sacs = {}
+        poser()
         Composants.Rafraichir()
         assertEquals("fini", p.phase, "les barres vendues : Fini gardé")
         assertTrue(ComposantsFrame.clore:IsVisible())
@@ -369,13 +384,13 @@ test("Réunir → Fabriquer quand tout est dans les sacs, pas à la banque ; Fin
         assertNil(p.phase)
         -- De nouveau fabriquées, en Fabriquer : Fini, et « Clore » le supprime.
         sacs = { [3576] = 4 }
+        poser()
         fil(ComposantsFrame, "Fabriquer"):Click()
         assertEquals("fini", p.phase)
         ComposantsFrame.clore:Click()
         assertNil(Composants.Projet(p.id), "clos : supprimé")
     end)
-    AzerothCommune.Conteneurs, C_Item.GetItemCount, AzerothCommuneDB.chars[moi] = G.Conteneurs, G.GetItemCount, G.fiche
-    AzerothCommune.Lire = G.Lire
+    C_Item.GetItemCount = G.GetItemCount
     if Composants.Projet(p.id) then Composants.Supprimer(p.id) end
     if not ok then error(err, 0) end
 end) end)
@@ -386,21 +401,15 @@ end) end)
 test("Réunir → Fabriquer : au courrier, « courrier N » et on reste en Réunir ; dans les sacs, Fabriquer", function() sansRecettes(function()
     local moi = UnitGUID("player")
     local sacs, courrier = {}, { [2771] = 4 }
-    local G = { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, fiche = AzerothCommuneDB.chars[moi], Lire = AzerothCommune.Lire }
-    local function items(t) local out = {} for id, n in pairs(t) do out[#out + 1] = { id = id, count = n } end return { b = { items = out } } end
-    AzerothCommune.Conteneurs = function(garder) return garder("Backpack") and items(sacs) or {} end
+    local G = { GetItemCount = C_Item.GetItemCount }
     C_Item.GetItemCount = function(id) return sacs[id] or 0 end
-    -- une lettre porte ses objets (items), comme dans le champ mail du socle
-    AzerothCommuneDB.chars[moi] = setmetatable({}, { __index = function(_, k)
-        if k == "mail" then return { { items = items(courrier).b.items } } end
-        return G.fiche and G.fiche[k]
-    end })
-    local cle
-    for k, r in pairs(AzerothCommune:Lire("base des recettes") or {}) do if r.output == 3576 then cle = k end end
-    AzerothCommune.Lire = function(self, t, ...)
-        if t == "recettes connues" then return { persos = { [moi] = { Minage = { known = { [cle] = 1 } } } } } end
-        return G.Lire(self, t, ...)
+    AC.remplir({})
+    local cle = cleProduit(3576)
+    local function poser()
+        AC.remplir({ inventaires = lieux(moi, { sacs = sacs, courrier = courrier }),
+            metiers = { [moi] = { Minage = { rang = 75, connues = { [cle] = true } } } } })
     end
+    poser()
     local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
     local ok, err = pcall(function()
         Composants.Ouvrir(p.id)
@@ -412,11 +421,11 @@ test("Réunir → Fabriquer : au courrier, « courrier N » et on reste en Réun
         assertEquals("0/4", ligne.count:GetText(), "rien dans les sacs")
         assertEquals("reunir", p.phase, "au courrier : on reste en Réunir")
         sacs, courrier = { [2771] = 4 }, {}
+        poser()
         Composants.Rafraichir()
         assertEquals("fabriquer", p.phase, "retiré de la boîte, dans les sacs : Fabriquer")
     end)
-    AzerothCommune.Conteneurs, C_Item.GetItemCount, AzerothCommuneDB.chars[moi] = G.Conteneurs, G.GetItemCount, G.fiche
-    AzerothCommune.Lire = G.Lire
+    C_Item.GetItemCount = G.GetItemCount
     if Composants.Projet(p.id) then Composants.Supprimer(p.id) end
     if not ok then error(err, 0) end
 end) end)
@@ -561,11 +570,12 @@ end) end)
 
 -- Fabrication (CONTEXT.md) : un projet tenu par un autre add-on (une tranche de montée de Maîtrise), aux lignes « recette ×
 -- nombre de fois ». La fonte du bronze vient de la réserve du socle ; l'enchantement (sans objet produit, pas encore dans
--- la réserve) est ajouté aux recettes vues le temps du test.
+-- la réserve) lui est ajouté le temps du test (la base entière donnée au socle par son adapter).
 test("projet tenu à lignes fabrication : la racine toujours fabriquée, l'enchantement par ses composants", function() sansRecettes(function()
-    AzerothCommuneDB.recipes = AzerothCommuneDB.recipes or {}
-    local avant = AzerothCommuneDB.recipes[7420]
-    AzerothCommuneDB.recipes[7420] = { name = "Enchanter le plastron - Vie mineure", profession = "Enchantement", reagents = { { id = 10940, qty = 1 } } }
+    local recettes = {}
+    for k, r in pairs(AzerothCommune.BaseDesRecettes() or {}) do recettes[k] = r end
+    recettes[7420] = { name = "Enchanter le plastron - Vie mineure", profession = "Enchantement", reagents = { { id = 10940, qty = 1 } } }
+    AC.remplir({ recettes = recettes })
     local p = Composants.NouveauProjet({ name = "Tranche d'essai" })
     local ok, err = pcall(function()
         Composants.Tenir(p, "tenu par le test", { { recette = 2659, fois = 5 }, { recette = 7420, fois = 3 } })
@@ -604,7 +614,6 @@ test("projet tenu à lignes fabrication : la racine toujours fabriquée, l'encha
         local barreB = lignesBesoins()[2841]
         assertTrue(barreB == nil or (barreB.info or ""):find("^Pour fabriquer") ~= nil, "la barre de bronze, fabriquée : rien à réunir")
     end)
-    AzerothCommuneDB.recipes[7420] = avant
     Composants.Tenir(p, nil)
     Composants.Supprimer(p.id)
     if not ok then error(err, 0) end
@@ -669,14 +678,10 @@ end) end)
 test("Composants.AAcheter : ce qui manque par projet, sans Récolte, sans projet fini", function() sansRecettes(function()
     local moi = UnitGUID("player")
     local sacs = {}
-    local G = { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, fiche = AzerothCommuneDB.chars[moi], recolte = ComposantsDB.recolte }
-    local function items(t) local out = {} for id, n in pairs(t) do out[#out + 1] = { id = id, count = n } end return { b = { items = out } } end
-    AzerothCommune.Conteneurs = function(garder) return garder("Backpack") and items(sacs) or {} end
+    local G = { GetItemCount = C_Item.GetItemCount, recolte = ComposantsDB.recolte }
     C_Item.GetItemCount = function(id) return sacs[id] or 0 end
-    AzerothCommuneDB.chars[moi] = setmetatable({}, { __index = function(_, k)
-        if k == "bank" then return items({}) elseif k == "mail" then return {} end
-        return G.fiche and G.fiche[k]
-    end })
+    local function poser() AC.remplir({ inventaires = lieux(moi, { sacs = sacs }) }) end
+    poser()
     ComposantsDB.recolte = nil
     local p = Composants.NouveauProjet({ name = "Minerai pour Négoce", lines = { { id = 2771, qty = 4 } } })
     local function ligne()
@@ -691,17 +696,20 @@ test("Composants.AAcheter : ce qui manque par projet, sans Récolte, sans projet
         assertNotNil(a, "le minerai à acheter, au nom du projet")
         assertEquals(4, a.qte)
         sacs = { [2771] = 1 }
+        poser()
         assertEquals(3, ligne().qte, "ce qui manque encore")
         ComposantsDB.recolte = { [2771] = true }
         assertNil(ligne(), "passé en Récolte : plus à acheter")
         ComposantsDB.recolte = nil
         sacs = { [2771] = 4 }
+        poser()
         assertNil(ligne(), "réuni : plus rien à acheter")
         sacs = {}
+        poser()
         p.phase = "fini"
         assertNil(ligne(), "projet fini : rien")
     end)
-    AzerothCommune.Conteneurs, C_Item.GetItemCount, AzerothCommuneDB.chars[moi] = G.Conteneurs, G.GetItemCount, G.fiche
+    C_Item.GetItemCount = G.GetItemCount
     ComposantsDB.recolte = G.recolte
     if Composants.Projet(p.id) then Composants.Supprimer(p.id) end
     if not ok then error(err, 0) end

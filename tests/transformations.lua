@@ -1,7 +1,8 @@
 -- Les Transformations dans wow-ui-sim (#37) : l'entrée sous le Brouillon, qui porte ce qu'elle rapporte ; l'ouvrir recalcule
 -- (une ligne retirée revient) ; Lancer en fait un vrai projet « Transformations <date> » et une entrée vide prend sa place,
 -- le Brouillon n'est pas touché. Les sacs, la recette connue (Fonte du fer, réserve du socle) et les cours de l'HV sont ceux
--- du test, rendus tels quels à la fin.
+-- du test, donnés au socle par son adapter (AzerothCommuneTest.remplir : le socle d'origine revient au test suivant).
+local AC = AzerothCommuneTest
 local function tous(f, ok, out)
     out = out or {}
     for _, c in ipairs({ f:GetChildren() }) do
@@ -30,20 +31,15 @@ end
 local function affiche(nom) return ComposantsFrame.title:GetText() == nom end
 
 test("l'entrée Transformations : sous le Brouillon, ce qu'elle rapporte ; ouverte, recalculée ; Lancer en fait un projet", function()
-    local moi, maison = UnitGUID("player"), AzerothCommune.MaisonHV()
+    local moi = UnitGUID("player")
     local function copie(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copie(v) end return c end
-    local G = { Conteneurs = AzerothCommune.Conteneurs, fiche = copie(AzerothCommuneDB.chars[moi]), hv = AzerothCommuneMarket[maison],
-        brouillon = copie(ComposantsDB.brouillon), courant = ComposantsDB.courant }
-    local sacs = { [2772] = 58 } -- 58 minerais de fer
-    AzerothCommune.Conteneurs = function(garder)
-        local items = {}
-        for id, n in pairs(sacs) do items[#items + 1] = { id = id, count = n } end
-        return garder("Backpack") and { b = { items = items } } or {}
-    end
-    AzerothCommuneDB.chars[moi] = AzerothCommuneDB.chars[moi] or {}
-    AzerothCommuneDB.chars[moi].recipes = { Minage = { rank = 150, max = 150, known = { [3307] = "easy" } } }
+    local G = { brouillon = copie(ComposantsDB.brouillon), courant = ComposantsDB.courant }
     local function prix(pc) return { min = pc, qty = 999, tiers = { { price = pc, qty = 999 } } } end
-    AzerothCommuneMarket[maison] = { scanned = "test", items = { [2772] = prix(100), [3575] = prix(2000) } }
+    local function poser(sacs)
+        AC.remplir({ inventaires = { [moi] = sacs }, metiers = { [moi] = { Minage = { rang = 150, max = 150, connues = { [3307] = true } } } },
+            cours = { [2772] = prix(100), [3575] = prix(2000) }, scan = "test" })
+    end
+    poser({ [2772] = { sacs = 58 } }) -- 58 minerais de fer
     local lance
     local ok, err = pcall(function()
         ComposantsDB.brouillon = { id = 0, name = "Brouillon", lines = { { id = 2841, qty = 3 } } }
@@ -81,7 +77,7 @@ test("l'entrée Transformations : sous le Brouillon, ce qu'elle rapporte ; ouver
         assertEquals(1, #ComposantsDB.brouillon.lines, "le Brouillon pas touché")
         assertEquals(2841, ComposantsDB.brouillon.lines[1].id)
         -- Les sacs vidés : « Transformations · rien », grisé.
-        sacs = {}
+        poser({})
         Composants.Ouvrir(lance.id)
         if not ComposantsFrame:IsShown() then ComposantsBesoinsFrame:Hide(); ouvrir("Brouillon") end
         libelle = colonne("Transformations").nom:GetText()
@@ -92,7 +88,6 @@ test("l'entrée Transformations : sous le Brouillon, ce qu'elle rapporte ; ouver
     if lance and Composants.Projet(lance.id) then Composants.Supprimer(lance.id) end
     ComposantsFrame:Hide()
     if ComposantsBesoinsFrame then ComposantsBesoinsFrame:Hide() end
-    AzerothCommune.Conteneurs, AzerothCommuneDB.chars[moi], AzerothCommuneMarket[maison] = G.Conteneurs, G.fiche, G.hv
     ComposantsDB.brouillon, ComposantsDB.courant = G.brouillon, G.courant
     if not ok then error(err, 0) end
 end)

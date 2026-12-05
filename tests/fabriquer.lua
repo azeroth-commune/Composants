@@ -9,7 +9,7 @@ end
 test("plus de bouton sous la fenêtre de métier", function()
     if not ProfessionsFrame then C_AddOns.LoadAddOn("Blizzard_Professions") end
     assertNotNil(ProfessionsFrame, "la fenêtre de métier du jeu")
-    local recette = AzerothCommune:Lire("base des recettes")[2657] -- Fonte du cuivre (réserve du socle)
+    local recette = (AzerothCommune.BaseDesRecettes() or {})[2657] -- Fonte du cuivre (réserve du socle)
     assertNotNil(recette, "la réserve des recettes (AzerothCommune/RecettesReserve.lua) présente")
     local T, garde = C_TradeSkillUI, {}
     local faux = {
