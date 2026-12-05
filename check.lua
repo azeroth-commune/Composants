@@ -803,7 +803,22 @@ donnees({ scan = "hier", hv = { [2770] = { tiers = { { price = 10, qty = 999 } }
   [2841] = { tiers = { { price = 100, qty = 999 } } }, [5541] = { tiers = { { price = 99999, qty = 9 } } } },
   recettes = {
     [1] = { name = "Marteau", output = 5541, profession = "Forge", reagents = { { id = 2841, qty = 10 } } },
-    [3] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2770, qty = 1 }, { id = 2771, qty = 1 } } } } })
+    [3] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2770, qty = 1 }, { id = 2771, qty = 1 } } },
+    [4] = { name = "Tube en bronze", output = 4371, profession = "Ingénierie", reagents = { { id = 2841, qty = 4 } } } } })
+-- Les entrées d'un bloc (#57) : la quantité lien par lien, et ce qu'un autre bloc livre. Le marteau (Forge, 10 barres) et
+-- le tube (Ingénierie, 4 barres) se partagent la case du bronze (14) : 10 entrent dans la Forge, 4 dans l'Ingénierie.
+do
+  local p = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 }, { id = 4371, qty = 1 } } })
+  Composants.Choix(p, 2841, "fabriquer")
+  local a = Composants.Arbre(p, true)
+  local function entree(b, id) for _, e in ipairs(b.entre) do if e.id == id then return e end end end
+  local forge, inge, mine = a.blocDe.Forge, a.blocDe["Ingénierie"], a.blocDe.Minage
+  assert(entree(forge, 2841).qty == 10 and entree(forge, 2841).autreBloc == true, "la Forge reçoit 10 barres du minage, pas 14")
+  assert(entree(inge, 2841).qty == 4 and entree(inge, 2841).autreBloc == true, "l'Ingénierie en reçoit 4")
+  assert(entree(mine, 2770).qty == 7 and entree(mine, 2770).autreBloc == false, "le minerai acheté : pas d'un autre bloc")
+  assert(mine.livre[1].id == 2841 and mine.livre[1].qty == 14, "le minage livre les 14 barres")
+  Composants.Supprimer(p.id)
+end
 do
   local pa = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 } } })
   local pb = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 } } })
