@@ -1167,7 +1167,8 @@ do
       inventaires = { [BEL] = forgerons and chezBel or nil, [ZOE] = forgerons and o.zoe and { [2841] = { sacs = 5 } } or nil } })
     -- Mes sacs par emplacement, lus à l'instant (le jeu) : après l'adapter, qui les poserait un objet par emplacement.
     C_Container.GetContainerNumSlots = function(sac) return sac == 0 and #emplacements or 0 end
-    C_Container.GetContainerItemInfo = function(sac, e) return sac == 0 and emplacements[e] and { itemID = emplacements[e][1], stackCount = emplacements[e][2] } or nil end
+    C_Container.GetContainerItemInfo = function(sac, e) return sac == 0 and emplacements[e] and { itemID = emplacements[e][1],
+      stackCount = emplacements[e][2], hyperlink = "|Hitem:" .. emplacements[e][1] .. "|h" } or nil end -- le lien : la sonde du socle
   end
   C_TradeSkillUI = { GetRecipeInfo = function() return { learned = true } end, GetCraftableCount = function() return 1 end,
     GetRecipeRequirements = function() return {} end }

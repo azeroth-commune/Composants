@@ -15,7 +15,7 @@ end
 -- Le cache : utilise[id] = { noms de projets }, producteurs[id] = { clés de recettes }, lignes[id] (déjà calculées).
 -- Vidé à chaque changement d'un projet (le signal de Projet.lua), et refait au plus une fois par minute : la base des
 -- recettes ne signale pas ses changements.
--- ponytail: 60 s faute de signal ; lib:Signaler("base des recettes") côté socle permettra de s'en passer.
+-- ponytail: 60 s faute de signal ; un rappel AzerothCommune.QuandChange("BaseDesRecettes", …) côté socle permettra de s'en passer.
 local cache, fait = nil, 0
 ns.quandChange(function() cache = nil end)
 
