@@ -55,7 +55,7 @@ Un projet dont un autre add-on a pris les lignes (objets et quantités) en donna
 _Avoid_: projet verrouillé, projet figé
 
 **Besoins**:
-Ce qu'il faut avoir dans les sacs pour fabriquer un projet, la vue de sa phase Réunir (petite, verticale) : une ligne par objet (avancement, Achat ou Récolte, où le trouver : courrier, banque, autres personnages), les recettes à apprendre, et avec Handshake une ligne par contrat (à recevoir) ; ses apports sont des Besoins comme les autres. La liste d'achats d'Auctionator suit les Besoins du projet affiché. Un seul projet à la fois : pas de stock partagé entre projets (la réservation des matières est mise de côté).
+Ce qu'il faut avoir dans les sacs pour fabriquer un projet, la vue de sa phase Réunir (petite, verticale) : une ligne par objet (avancement, Achat ou Récolte, où le trouver : courrier, banque, autres personnages), les recettes à apprendre, et avec Handshake une ligne par contrat (à recevoir) ; ses apports sont des Besoins comme les autres. Un bloc commandé en sort : ses cases et ce qui n'est fabriqué ou acheté que pour lui ; une matière qu'il partage avec mes propres cases n'y compte que pour ma part (décidé le 05/12/2026) ; ce que je lui donne (un apport) y reste en entier. La liste d'achats d'Auctionator suit les Besoins du projet affiché. Un seul projet à la fois : pas de stock partagé entre projets (la réservation des matières est mise de côté).
 _Avoid_: liste de courses, shopping
 
 **Au courrier**:
