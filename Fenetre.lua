@@ -622,7 +622,7 @@ local function refresh()
       boxOf[grp.key], b.grp = b, grp
       -- L'emplacement : une bande sur la ligne de titre ; confié, la case du bloc (à la place de la sienne).
       b.zone:SetShown(f ~= nil and not grp.case)
-      if b.zone:IsShown() then b.zone:SetWidth(1); ns.demander(p, "bloc", b.zone, p, grp, false) end
+      if b.zone:IsShown() then b.zone:SetWidth(1); ns.demander(p, "bloc", b.zone, p, ns.faitsArbre(res).blocDe[grp.key], false) end
       if f and grp.case then
         usedZones = usedZones + 1
         local z = zonesCase[usedZones] or newZone(true)
@@ -630,7 +630,7 @@ local function refresh()
         z:ClearAllPoints()
         z:SetPoint("TOPLEFT", arbre.toile, "TOPLEFT", grp.case.x, -(grp.case.y + TOP))
         z:Show()
-        ns.demander(p, "bloc", z, p, grp, true)
+        ns.demander(p, "bloc", z, p, ns.faitsArbre(res).blocDe[grp.key], true)
       end
     end
   end
