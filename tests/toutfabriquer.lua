@@ -478,9 +478,16 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         assertTrue(not b:IsEnabled(), "envoyé : grisé")
         -- Les pièces envoyées sont chez « autres persos » (comptés d'office par les Besoins) : rien à racheter.
         -- (Composants.Arbre ne rend que des faits nommés, #57 : on lit ce qui reste à acheter, AAcheter.)
-        for _, a in ipairs(Composants.AAcheter()) do
-            assertTrue(not (a.projet == p.name and a.id == 2771), "rien à racheter : " .. a.qte .. " minerais")
+        assertEquals(4, AzerothCommune.Inventaire(BEL)[2771].courrier, "les 4 minerais sont chez Bélégar (autre perso)")
+        local function aAcheter()
+            local n = 0
+            for _, a in ipairs(Composants.AAcheter()) do if a.projet == p.name then n = n + a.qte end end
+            return n
         end
+        assertEquals(0, aAcheter(), "rien à racheter")
+        -- Le témoin : deux barres de plus, que le stock ne couvre pas, se rachètent bien (AAcheter voit ce projet).
+        assertTrue(Composants.Quantite(p, 1, 6))
+        assertTrue(aAcheter() > 0, "6 barres : il en manque, AAcheter le dit")
     end)
     MailFrame:Hide(); FireEvent("MAIL_CLOSED")
     for n in pairs(faux) do _G[n] = G[n] end
