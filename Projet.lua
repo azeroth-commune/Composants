@@ -501,43 +501,54 @@ end
 
 -- Valeur à l'HV (CONTEXT.md) des objets que fabriquent ces lignes : chacun au prix le plus bas de l'HV × sa quantité ; nil
 -- dès qu'un objet n'a pas de prix (ou qu'une fabrication ne produit pas d'objet). Avec le coût complet, ce que ça rapporte :
--- la valeur moins la part de l'HV (5 %) et le dépôt 24 h (taux mesuré par le socle, 20 % de la revente au marchand sinon,
--- au moins 1 pc par objet), compté comme perdu, comme le Négoce ; moins le coût, et moins ce que vaut ce que le projet prend
--- dans le stock (valeurStock) : rien n'est gratuit, le minerai des sacs se serait vendu.
+-- la valeur moins la part de l'HV (5 %) et le dépôt d'une annonce de 8 h (AzerothCommune.Depot : taux mesuré par le socle,
+-- 20 % de la revente au marchand sinon, au moins le minimum par objet), compté comme perdu, comme le Négoce ; moins le coût,
+-- et moins ce que vaut ce que le projet prend dans le stock (valeurStock) : rien n'est gratuit, le minerai des sacs se serait
+-- vendu.
 -- ponytail: au prix le plus bas, pas 1 pc dessous ni l'écoulement ; le Négoce le fait pour ses lots.
 local PART_HV = 0.05
-local function valeurHV(roots, market, total, incomplete, stock)
-  if #roots == 0 or not market then return nil end
-  local valeur, depot, d = 0, 0, market.depot or {}
+local DUREE = 8 -- la durée d'une annonce, en heures (celle d'aujourd'hui)
+local function valeurHV(roots, total, incomplete, stock)
+  if #roots == 0 then return nil end
+  local valeur, depot = 0, 0
   for _, r in ipairs(roots) do
     if r.qty > 0 then -- une fabrication toute faite ne compte plus
-      local l = r.id and market.items[r.id]
+      local l = r.id and lib.Cours(r.id)
       if not (l and l.min) then return nil end
       valeur = valeur + l.min * r.qty
-      depot = depot + math.max(d.min or 1, math.floor(ns.prixRevente(r.id) * (d.rate24 or 0.20) * r.qty))
+      depot = depot + lib.Depot(r.id, r.qty, DUREE)
     end
   end
   if valeur == 0 then return nil end
   return valeur, not incomplete and stock and math.floor(valeur * (1 - PART_HV)) - depot - total - stock or nil
 end
+-- Le dépôt par objet, sans le minimum d'une annonce.
+-- ponytail: le socle ne rend que le dépôt d'une annonce (AzerothCommune.Depot, minimum compris) : celui d'un million
+-- d'objets, divisé (à 1e-6 pc près) ; sans revente au marchand, aucun dépôt (Depot n'y rendrait que son minimum). Une
+-- question du dépôt par objet au socle si un autre add-on en a besoin.
+local function depotParObjet(id)
+  local o = lib.Objet(id)
+  if not (o and (o.prixRevente or 0) > 0) then return 0 end
+  return lib.Depot(id, 1e6, DUREE) / 1e6
+end
 -- Ce que rapporte la vente d'un objet id à l'HV, par objet, au même compte : son prix le plus bas, moins la part de l'HV et
--- le dépôt 24 h (sans le minimum d'1 pc) ; nil sans prix. Pour les Transformations (Transformations.lua).
-function ns.venteHV(id, market)
-  local l = market and market.items[id]
+-- le dépôt de 8 h (sans le minimum) ; nil sans prix. Pour les Transformations (Transformations.lua).
+function ns.venteHV(id)
+  local l = lib.Cours(id)
   if not (l and l.min) then return nil end
-  return l.min * (1 - PART_HV) - ns.prixRevente(id) * ((market.depot or {}).rate24 or 0.20)
+  return l.min * (1 - PART_HV) - depotParObjet(id)
 end
 
 -- Ce que vaut ce que l'arbre prend dans le stock (sacs, courrier, banque, autres persos) : ce qu'on en tirerait en le vendant à l'HV
 -- (ns.venteHV), à défaut son prix d'achat (le charbon, chez le marchand) ; nil si un objet pris n'a ni l'un ni l'autre.
-local function valeurStock(roots, market, vendors)
+local function valeurStock(roots)
   local total = 0
   local function visite(n)
     local h = n.have
     local pris = h and (h[1] + h[2] + h[3] + h[4]) or 0
     if pris > 0 and total then
-      local v = ns.venteHV(n.id, market)
-      v = v and v * pris or AzerothCommune:PrixAchat(n.id, pris, market and market.items, vendors)
+      local v = ns.venteHV(n.id)
+      v = v and v * pris or lib.PrixAchat(n.id, pris)
       total = v and total + v or nil
     end
     for _, c in ipairs(n.parts or {}) do visite(c) end
@@ -550,20 +561,20 @@ end
 -- projet, ou toute table { lines, choix } (un autre add-on y passe une part du projet). opts : options de stock et de recettes
 -- (celles de la fenêtre par défaut). apports (facultatif) = { [id] = true }, les cases fournies par un autre :
 -- elles sortent de l'arbre, le projet ne les garde pas.
--- Renvoie { roots, cases, caseDe, liens, blocs, blocDe, livraisons, total, incomplete, market, valeur, rapporte }.
+-- Renvoie { roots, cases, caseDe, liens, blocs, blocDe, livraisons, total, incomplete, valeur, rapporte }.
 function ns.projetArbre(p, opts, apports)
-  local roots, market, stock, vendors, total, incomplete = {}, nil, nil, nil, 0, false
-  for i, l in ipairs(p.lines) do -- les prix marchands lus une fois pour tout le calcul
+  local roots, stock, total, incomplete = {}, nil, 0, false
+  for i, l in ipairs(p.lines) do
     local faites = l.recette and p.faites and p.faites[l.recette]
     if faites then l = { recette = l.recette, fois = math.max(0, l.fois - faites) } end -- ce qu'il reste à faire
-    roots[i], market, stock, vendors = ns.craftPlan(l, opts or db().options, stock, apports, p.choix, vendors)
+    roots[i], stock = ns.craftPlan(l, opts or db().options, stock, apports, p.choix)
     if faites and faites > 0 then roots[i].faites = faites * math.max(1, roots[i].recipe.made_min or 1) end -- en objets
     total = total + (roots[i].cost or 0)
     incomplete = incomplete or roots[i].incomplete or not roots[i].cost
   end
   local res = cases(roots, p.choix or {})
-  res.roots, res.total, res.incomplete, res.market = roots, total, incomplete, market
-  res.valeur, res.rapporte = valeurHV(roots, market, total, incomplete, valeurStock(roots, market, vendors))
+  res.roots, res.total, res.incomplete = roots, total, incomplete
+  res.valeur, res.rapporte = valeurHV(roots, total, incomplete, valeurStock(roots))
   blocs(res, ns.crafters())
   return res
 end

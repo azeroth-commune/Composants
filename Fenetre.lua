@@ -604,7 +604,7 @@ local function refresh()
   local entier, confies = ns.confies(p, res)
   local g = ns.dessinArbre(entier and { cases = {}, liens = {}, blocs = {}, livraisons = {}, caseDe = {} } or res, confies)
   if entier then g.height = NODE_H end
-  local roots, market, total, incomplete = res.roots, res.market, res.total, res.incomplete
+  local roots, total, incomplete = res.roots, res.total, res.incomplete
   frame.syncProjet()
 
   for _, h in ipairs(headers) do h:Hide() end
@@ -754,7 +754,7 @@ local function refresh()
     or frame.clore:IsShown() and frame.clore or frame.lancerB
   frame.status:SetPoint("RIGHT", action, "LEFT", -12, 0)
 
-  frame.status:SetText(ns.texteHV(market) .. (lectureSeule() and " · lecture seule (« Préparer » pour changer)"
+  frame.status:SetText(ns.texteHV() .. (lectureSeule() and " · lecture seule (« Préparer » pour changer)"
     or " · « + » décompose, « – » achète tout fait") .. " · molette : zoom, glisser : déplacer") -- coupée au bouton d'action
 end
 ns.refreshCraftWindow = refresh

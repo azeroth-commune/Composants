@@ -1,15 +1,15 @@
 -- Composants, « acheter ou fabriquer » : pour un objet et une quantité, le moins cher entre l'acheter (marchand
 -- ou hôtel des ventes) et le fabriquer, en redescendant dans les composants (barre de fer -> minerai de fer).
--- Les données : Donnees.lua (toutes par le socle Azeroth Commune). Par défaut seules les recettes connues d'un de tes persos
--- comptent ; l'option « recettes pas apprises » ajoute celles vues mais pas apprises.
+-- Les données : les questions du socle Azeroth Commune (Donnees.lua). Par défaut seules les recettes connues d'un de tes
+-- persos comptent ; l'option « recettes pas apprises » ajoute celles vues mais pas apprises.
 -- Les prix de l'HV suivent les paliers du dernier scan : 20 barres coûtent les moins chères, puis les suivantes.
 local _, ns = ...
 
 local MAX_DEPTH = 10 -- garde-fou ; les boucles (A fait B fait A) sont coupées par path
 
 
--- Prix d'achat (marchand ou HV palier par palier) et prix marchands : ceux du socle (lib:PrixAchat,
--- lib:PrixMarchands), les mêmes que pour la caution et le Journal du Négoce.
+-- Prix d'achat (marchand ou HV palier par palier) : la question du socle (AzerothCommune.PrixAchat, gardée le temps d'une
+-- image), la même que pour la caution et le Journal du Négoce.
 local lib = AzerothCommune
 
 -- Les recettes connues de l'un de mes personnages : { [clé] = true }.
@@ -130,7 +130,7 @@ function plan(id, qty, ctx, depth, path)
   else have, need = take(ctx.stock, id, qty) end
   local node = { id = id, qty = qty, have = have, need = need }
   if need == 0 then node.cost, node.how, node.craftable = 0, "stock", canCraft or nil return node end
-  local cost, how, partial = lib:PrixAchat(id, need, ctx.market, ctx.vendors)
+  local cost, how, partial = lib.PrixAchat(id, need)
   node.cost, node.how, node.partial, node.buy = cost, how, partial, cost
   if depth >= MAX_DEPTH or path[id] or not ctx.by[id] then return node end
   node.craftable = true
@@ -222,10 +222,10 @@ end
 -- Calcul complet d'une ligne l d'un projet (Projet.lua) : un objet { id, qty } ou une fabrication { recette, fois }, avec
 -- ses choix de case et les cases retirées (apports). stock : celui laissé par la ligne précédente (nil = le construire) ; il
 -- est renvoyé pour la suivante.
-function ns.craftPlan(l, opts, stock, apports, choix, vendors)
-  local market, known = ns.market(), knownRecipes()
-  local ctx = { market = market and market.items, by = recipesByOutput(true, known), known = known, unlearned = opts.unlearned,
-    stock = stock or buildStock(opts), force = choix, apports = apports, vendors = vendors or lib:PrixMarchands() }
+function ns.craftPlan(l, opts, stock, apports, choix)
+  local known = knownRecipes()
+  local ctx = { by = recipesByOutput(true, known), known = known, unlearned = opts.unlearned, stock = stock or buildStock(opts),
+    force = choix, apports = apports }
   local node = l.recette and fabrication(l.recette, l.fois, ctx) or plan(l.id, l.qty, ctx, 0, {})
-  return node, market, ctx.stock, ctx.vendors
+  return node, ctx.stock
 end

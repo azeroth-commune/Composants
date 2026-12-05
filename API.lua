@@ -35,7 +35,7 @@ Composants = {
   Tenir = function(p, raison, lignes) return ns.projetTenir(p, raison, lignes) end,
   -- L'arbre et les blocs : p = un projet, ou toute table { lines, choix }. sansStock = true : toutes les recettes, aucun
   -- stock déduit (ce que verrait un artisan) ; sinon les options du calcul (réglages). apports = { [id] = true } facultatif : ces
-  -- cases sortent de l'arbre. Renvoie { roots, cases, caseDe, liens, blocs, blocDe, livraisons, total, incomplete, market }.
+  -- cases sortent de l'arbre. Renvoie { roots, cases, caseDe, liens, blocs, blocDe, livraisons, total, incomplete, valeur, rapporte }.
   Arbre = function(p, sansStock, apports) return ns.projetArbre(p, sansStock and { unlearned = true } or nil, apports) end,
   -- Ce qui reste à acheter à l'HV pour chaque projet pas fini (ni Brouillon ni Transformations) : le calcul de la liste
   -- d'Auctionator des Besoins (sans la Récolte ni ce qu'un marchand vend), projet par projet, dans l'ordre de la liste.

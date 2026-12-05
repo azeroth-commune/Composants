@@ -41,15 +41,18 @@ end
 local function qte(r, id) for _, rg in ipairs(r.reagents) do if rg.id == id then return rg.qty end end end
 local function par(r) return math.max(1, r.made_min or 1) end
 
--- Le calcul, d'après les sacs et le dernier cours de l'HV : { lignes = { { recette, fois } }, gain (en cuivre, ce que ça
+-- Le calcul, d'après les sacs et le cours de l'HV : { lignes = { { recette, fois } }, gain (en cuivre, ce que ça
 -- rapporte de plus que vendre les matières telles quelles) }.
 function ns.calculTransformations()
-  local market, T = ns.market(), connues()
+  local T = connues()
   local res = { lignes = {}, gain = 0 }
-  if not market or #T == 0 then return res end
-  local marchands = lib:PrixMarchands()
-  local function vente(id) return ns.venteHV(id, market) end
-  local function achat(id) return lib:PrixAchat(id, 1, market.items, marchands) end
+  if #T == 0 then return res end
+  local vente = ns.venteHV
+  local function achat(id) return (lib.PrixAchat(id, 1)) end
+  -- Ce qu'un marchand vend (charbon, sel).
+  -- ponytail: le socle ne dit pas qui vend un objet : son prix d'achat vient du marchand (moins cher que l'HV, ou sans HV) ;
+  -- un objet qu'un marchand vend plus cher que l'HV passe pour une matière. Une question au socle si le cas se voit.
+  local function chezMarchand(id) return select(2, lib.PrixAchat(id, 1)) == "marchand" end
   -- Le prix d'achat des ingrédients en plus d'une fabrication (tout sauf id) ; nil si l'un n'a pas de prix.
   local function enPlus(r, id)
     local c = 0
@@ -93,7 +96,7 @@ function ns.calculTransformations()
     local entre = false
     for _, t in ipairs(T) do entre = entre or qte(t.r, id) ~= nil end
     local v, chemin
-    if entre and not marchands[id] then v, chemin = meilleure(id, {}) end
+    if entre and not chezMarchand(id) then v, chemin = meilleure(id, {}) end
     if v and #chemin > 0 then matieres[#matieres + 1] = { id = id, gain = v - vente(id), chemin = chemin } end
   end
   table.sort(matieres, function(a, b) if a.gain ~= b.gain then return a.gain > b.gain end return a.id < b.id end)

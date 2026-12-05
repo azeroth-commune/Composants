@@ -105,7 +105,7 @@ local res = C.Arbre(p, sansStock, apports)
 -- apports = { [itemID] = true } facultatif : ces cases (et ce qu'il y a dessous) sortent de l'arbre, n.apport = leur quantité.
 -- res = { roots (le plan de chaque ligne), cases, caseDe (["T<i>"] ligne i, ["I<id>"] un objet), liens, total, incomplete,
 --   valeur (Valeur à l'HV : ses objets au prix le plus bas, nil sans prix), rapporte (nil si coût incomplet),
---   blocs (un par métier : key, step, cases, deliver, qty, inputs, crafters, best), blocDe[métier], livraisons, market }
+--   blocs (un par métier : key, step, cases, deliver, qty, inputs, crafters, best), blocDe[métier], livraisons }
 -- Ce qui reste à acheter à l'HV, pour chaque projet pas fini (ni Brouillon ni Transformations), comme la liste
 -- d'Auctionator des Besoins : sans la Récolte ni ce qu'un marchand vend. Calcule l'arbre de chaque projet (pas à chaque frame).
 C.AAcheter()                 -- { { projet = nom, id = itemID, qte = quantité qui manque }, … }
