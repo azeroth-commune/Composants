@@ -136,22 +136,131 @@ function ns.allerPhase(p, phase)
   return p
 end
 
--- Ce qui se fait tout seul : Réunir → Fabriquer quand tout est réuni (ns.toutReuni, Besoins.lua), Fabriquer → Fini quand il
--- n'y a plus rien à fabriquer (ns.projetFini, Fabriquer.lua ; res = l'arbre du projet s'il est déjà calculé) ; les deux
--- attendent aussi ce que le fournisseur de l'emplacement a pris en charge (ns.closEmplacement). Si le fournisseur dit Fini
--- lui-même (ns.finiEmplacement : vrai ou faux), lui seul décide de Fini, sans l'arbre : vrai, un projet lancé (Réunir ou
--- Fabriquer) passe en Fini. Rend true si la phase a changé.
-function ns.avancerPhase(p, res)
-  if ns.estPassage(p) then return false end
-  local avant, fini = ns.phase(p), ns.finiEmplacement(p)
-  if fini and (avant == "reunir" or avant == "fabriquer") then ns.projetPhase(p, "fini") return true end
-  if avant == "reunir" and ns.toutReuni(p) then ns.projetPhase(p, "fabriquer") end
-  if fini == nil and ns.phase(p) == "fabriquer" and ns.closEmplacement(p)
-    and ns.projetFini(res or ns.projetArbre(p, nil, ns.apportsEmplacement(p))) then
+-- Ce qui se fait tout seul, la seule règle des phases (les deux vues l'appellent avant de se dessiner) : Réunir → Fabriquer
+-- quand tout est réuni (ns.reuni, Besoins.lua ; besoins = l'arbre des Besoins s'il est déjà calculé), Fabriquer → Fini
+-- quand il n'y a plus rien à fabriquer (ns.projetFini, Fabriquer.lua ; res = l'arbre du projet s'il est déjà calculé) ;
+-- les deux attendent aussi ce que le fournisseur de l'emplacement a pris en charge (ns.closEmplacement). Si le fournisseur
+-- dit Fini lui-même (ns.finiEmplacement : vrai ou faux), lui seul décide de Fini, sans l'arbre : vrai, un projet lancé
+-- (Réunir ou Fabriquer) passe en Fini. Le fournisseur n'est interrogé qu'une fois par appel (fini, puis clos). Rend true si
+-- la phase a changé.
+function ns.avancerPhase(p, res, besoins)
+  local avant = ns.phase(p)
+  if ns.estPassage(p) or (avant ~= "reunir" and avant ~= "fabriquer") then return false end
+  local fini = ns.finiEmplacement(p)
+  if fini then ns.projetPhase(p, "fini") return true end
+  if not ns.closEmplacement(p) then return false end
+  if avant == "reunir" and ns.reuni(p, besoins or ns.besoinsArbre(p)) then ns.projetPhase(p, "fabriquer") end
+  if fini == nil and ns.phase(p) == "fabriquer" and ns.projetFini(res or ns.projetArbre(p, nil, ns.apportsEmplacement(p))) then
     ns.projetPhase(p, "fini")
   end
   return ns.phase(p) ~= avant
 end
+
+---------------------------------------------------------------------------------------------------
+-- L'emplacement du bloc (API.lua, Composants.Emplacements) : le fournisseur qu'un autre add-on pose, et la part confiée.
+-- Le fournisseur de p, s'il en a un : jamais pour un projet de passage (on n'y commande rien), qui ne lui est donc jamais
+-- passé.
+function ns.fournisseurDe(p) return not ns.estPassage(p) and ns.fournisseur or nil end
+-- Appeler le fournisseur : une erreur chez lui ne casse rien (elle est signalée).
+local function appel(fn, ...)
+  local ok, r = pcall(fn, ...)
+  if ok then return r end
+  geterrorhandler()(r)
+end
+-- Demander au fournisseur (s'il est là pour p et a ce champ) : f[quoi](...) ; nil sans lui.
+function ns.demander(p, quoi, ...)
+  local f = ns.fournisseurDe(p)
+  if f and f[quoi] then return appel(f[quoi], ...) end
+end
+-- Le bloc (nil = le projet entier) est-il confié ?
+local function confie(p, bloc) return ns.demander(p, "confie", p, bloc) and true or false end
+-- Les blocs confiés de p, sur son arbre res : entier = le projet entier l'est ; confies = { [métier] = true }.
+function ns.confies(p, res)
+  local entier, confies = #res.roots > 0 and confie(p, nil), {}
+  for _, grp in ipairs(res.blocs) do confies[grp.key] = confie(p, grp) or nil end
+  return entier, confies
+end
+-- La part des blocs confiés (confies = { [métier] = true }) dans l'arbre res, une quantité par case : { [case] = n } —
+-- leurs cases en entier, et pour une case hors bloc la part des liens qui viennent d'une case sortie en entier (une case
+-- qui sort en entier transmet toute sa demande à ses enfants) ; une matière partagée avec mes propres cases n'y compte
+-- que pour la part de l'artisan (CONTEXT.md, Besoins). Sans ce que le joueur leur donne (ns.partConfiee) ; le dessin
+-- s'en sert faute de mieux (ns.reduire, Fenetre.lua).
+function ns.partDesBlocs(res, confies)
+  local part, enBloc, liensVers = {}, {}, {}
+  if not (confies and next(confies)) then return part end
+  for _, grp in ipairs(res.blocs) do
+    for _, n in ipairs(grp.cases) do enBloc[n], part[n] = true, confies[grp.key] and n.qty or nil end
+  end
+  for _, e in ipairs(res.liens) do
+    liensVers[e.to] = liensVers[e.to] or {}
+    table.insert(liensVers[e.to], e)
+  end
+  local function sortie(n)
+    if part[n] == nil and not enBloc[n] then
+      part[n] = 0 -- (contre une boucle)
+      local q = 0
+      for _, e in ipairs(liensVers[n] or {}) do if sortie(e.from) >= e.from.qty then q = q + e.qty end end
+      part[n] = math.min(n.qty, q)
+    end
+    return part[n] or 0
+  end
+  for _, n in ipairs(res.cases) do sortie(n) end
+  for n, q in pairs(part) do if q <= 0 then part[n] = nil end end
+  return part
+end
+-- La part confiée (CONTEXT.md, Besoins) : ce que le joueur n'a pas à réunir, { [case] = n } — tout l'arbre quand le
+-- projet entier est confié, sinon la part des blocs confiés (ns.partDesBlocs) ; sauf ce que le joueur leur donne
+-- lui-même (aDonner), et ce qu'il lui faut pour le faire lui-même (sa case entière), qui restent à réunir en entier.
+-- Rend aussi entier et confies (ns.confies).
+function ns.partConfiee(p, res)
+  local entier, confies = ns.confies(p, res)
+  local part = {}
+  if entier then for _, n in ipairs(res.cases) do part[n] = n.qty end
+  else part = ns.partDesBlocs(res, confies) end
+  local donne = ns.demander(p, "aDonner", p) or {}
+  local function rendre(n)
+    if not part[n] then return end
+    part[n] = nil
+    for _, k in ipairs(n.children or {}) do rendre(k) end
+  end
+  for n in pairs(part) do if donne[n.id] then rendre(n) end end
+  return part, entier, confies
+end
+-- Ma part d'une case dont q sort avec la part confiée : la case telle quelle sans part, nil quand elle sort en entier,
+-- sinon une copie qui ne demande plus que qty − q : le stock pris d'abord (sacs, courrier, banque, autres persos), le reste
+-- à acheter, son coût au prorata. Les Besoins, la Lettre et la case dessinée la lisent.
+-- ponytail: coût au prorata de l'achat entier, pas palier par palier (AzerothCommune.PrixAchat) ; écart minime.
+function ns.maPart(n, q)
+  if not q or q <= 0 then return n end
+  if q >= n.qty then return nil end
+  local m = setmetatable({ qty = n.qty - q, have = {} }, { __index = n })
+  local reste = m.qty - n.made - (n.apport or 0)
+  for i = 1, 4 do m.have[i] = math.max(0, math.min(n.have[i], reste)); reste = reste - m.have[i] end
+  m.need = math.max(0, reste)
+  m.cost = (n.need or 0) > 0 and math.floor((n.cost or 0) * m.need / n.need + 0.5) or 0
+  return m
+end
+-- Tout ce que le fournisseur a pris en charge pour p est-il arrivé ? Vrai sans lui (ou sans ce champ) ; une erreur chez
+-- lui (signalée) : non.
+function ns.closEmplacement(p)
+  local f = ns.fournisseurDe(p)
+  if not (f and f.clos) then return true end
+  return appel(f.clos, p) and true or false
+end
+-- Le fournisseur refuse-t-il Lancer ? Sa raison (« Lancer (<raison>) »), ou nil. Une erreur chez lui (signalée) : nil.
+function ns.refusLancer(p)
+  local r = ns.demander(p, "lancer", p)
+  return type(r) == "string" and r or nil
+end
+-- Le fournisseur dit-il Fini lui-même ? true ou false (lui seul décide), nil (la règle de Composants : l'arbre plein et
+-- clos ; aussi sans lui, sans ce champ, ou sur une erreur chez lui, signalée).
+function ns.finiEmplacement(p)
+  local r = ns.demander(p, "fini", p)
+  if r == nil then return nil end
+  return r and true or false
+end
+-- Les cases que le fournisseur dit fournies par un autre (nil sans lui) : elles sortent de l'arbre.
+function ns.apportsEmplacement(p) return ns.demander(p, "apports", p) end
 
 function ns.projetCourant()
   if surPassage then return ns.passage(surPassage) end
