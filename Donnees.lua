@@ -1,16 +1,16 @@
--- Composants, la base : les données dont le calcul a besoin, toutes lues par le socle Azeroth Commune (requis, lib:Lire) :
--- recettes connues, base des recettes (avec sa réserve), inventaires, métiers, marchands, objets et cours de l'HV (son scan,
--- ou un fournisseur : Auctionator…). Aucune donnée relevée n'est sauvegardée ici (ADR 0002 de l'atelier).
+-- Composants, la base : les données relevées se lisent par les questions du socle Azeroth Commune (requis, ADR 0005 de
+-- l'atelier) : Inventaire, Personnages, Metiers, QuiSaitFabriquer, BaseDesRecettes, Cours, EtatHV, PrixAchat, Depot, Objet,
+-- TrouverObjet. Poser une question y souscrit. Aucune donnée relevée n'est sauvegardée ici (ADR 0002 de l'atelier).
 -- ComposantsDB ne garde que les données propres de Composants : projets, réglages (options de calcul, angle du bouton).
 local _, ns = ...
 
 local lib = AzerothCommune
--- Ce que Composants lit : le socle ne relève que les types auxquels un add-on a souscrit.
-for _, t in ipairs({ "recettes connues", "base des recettes", "inventaires", "métiers et compétences", "marchands", "objets",
-  "cours de l'HV" }) do lib:Souscrire(t) end
 
--- Les recettes que connaît l'un de mes personnages (guid ; nil : le connecté), tous métiers : { [clé] = true } (Metiers du
--- socle).
+-- La base des recettes du socle (les recettes vues, puis sa réserve extraite du client) ; lecture seule. Chaque recette porte la
+-- compétence pour l'apprendre (level) quand la réserve la connaît (AzerothCommune#64).
+function ns.recipes() return lib.BaseDesRecettes() or {} end
+
+-- Les recettes que connaît l'un de mes personnages (guid ; nil : le connecté), tous métiers : { [clé] = true }.
 function ns.connuesDe(guid)
   local t = {}
   for _, m in pairs(lib.Metiers(guid) or {}) do
@@ -19,28 +19,7 @@ function ns.connuesDe(guid)
   return t
 end
 
--- Recettes : la base des recettes du socle (celles vues dans les fenêtres de métier, puis sa réserve extraite du client
--- pour les objets qu'aucune recette vue ne fabrique). Chaque recette porte la compétence pour l'apprendre (level), plafonnée
--- au jaune, quand la réserve la connaît (AzerothCommune#64).
-local nomsDemandes = {} -- recettes dont on a déjà demandé les noms d'objets
-function ns.recipes()
-  local recettes = lib:Lire("base des recettes") or {}
-  if not lib:Lire("objets") then -- catalogue des objets pas encore relevé : personne d'autre ne demande ces noms au serveur
-    for k, r in pairs(recettes) do
-      if not nomsDemandes[k] and not r.provenance then -- les recettes vues seulement, pas la réserve
-        nomsDemandes[k] = true
-        if r.output then ns.rememberItem(r.output) end
-        for _, rg in ipairs(r.reagents or {}) do ns.rememberItem(rg.id) end
-      end
-    end
-  end
-  return recettes
-end
--- Noms d'objets : le catalogue des objets du socle, sinon ceux arrivés du serveur cette session, en mémoire seulement.
-local nomsDeSession = {}
-function ns.items() return lib:Lire("objets") or nomsDeSession end
-
--- L'état des prix de l'HV, pour la barre d'état (EtatHV du socle) : d'où ils viennent, ou comment les avoir.
+-- L'état des prix de l'HV, pour la barre d'état : d'où ils viennent, ou comment les avoir.
 function ns.texteHV()
   local e = lib.EtatHV()
   if e.scan then return "HV du " .. e.scan end
@@ -56,12 +35,15 @@ function ns.nomPerso(guid)
 end
 function ns.prenom(guid) return (ns.nomPerso(guid):match("^%S+")) end
 
--- Montants, noms d'objets, fenêtres : ceux du socle. Un nom d'objet arrivé du serveur est retenu en mémoire
--- (nomsDeSession), jamais sauvegardé.
+-- Montants, noms d'objets, fenêtres : ceux du socle.
 ns.money, ns.moneyShort, ns.moneySigned, ns.newWindow = lib.Argent, lib.ArgentCourt, lib.ArgentSigne, lib.Fenetre
-function ns.rememberItem(id) return lib.RetenirObjet(id, nomsDeSession) end
-function ns.itemLabel(id) return lib.NomObjet(id, ns.items(), nomsDeSession) end
-function ns.findItem(text) return lib.TrouverObjet(text, ns.items(), ns.recipes()) end
+function ns.itemLabel(id) return lib.NomObjet(id) end
+function ns.findItem(text) return lib.TrouverObjet(text) end
+-- Le nom d'un objet (relevé, catalogue du client, cache du jeu), ou nil.
+function ns.nomObjet(id)
+  local o = lib.Objet(id)
+  return o and o.nom
+end
 
 -- ComposantsDB : { projets, projetSeq, courant, brouillon et transformations (les projets de passage, Projet.lua),
 --   recolte (Besoins.lua), options (de calcul), minimap_angle (le socle) }. La liste ordonnée des projets mis dans les Besoins (besoins) est partie avec les phases :

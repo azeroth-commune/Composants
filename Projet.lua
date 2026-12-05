@@ -113,8 +113,8 @@ function ns.lancer(p)
   local nom
   if cle == "brouillon" then
     local l = p.lines[1]
-    local it = l.id and ns.items()[l.id] -- le nom du catalogue d'abord : le lien d'un objet pas en cache dit « Unknown »
-    nom = it and it.name or l.id and ns.itemLabel(l.id) or (ns.recipes()[l.recette] or {}).name
+    -- le nom (relevé, catalogue) d'abord : le lien d'un objet pas en cache dit « Unknown »
+    nom = l.id and (ns.nomObjet(l.id) or ns.itemLabel(l.id)) or (ns.recipes()[l.recette] or {}).name
     nom = nom and (nom:match("%[(.-)%]") or nom)
   else
     nom = p.name .. " " .. date("%d/%m")

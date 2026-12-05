@@ -788,7 +788,7 @@ local function track(id, qty)
   refresh()
 end
 
--- La barre de recherche du socle (AzerothCommune#60 ; Composants souscrit aux deux types qu'elle lit) : l'objet choisi entre
+-- La barre de recherche du socle (AzerothCommune#60 ; ses questions souscrivent d'elles-mêmes) : l'objet choisi entre
 -- dans le projet affiché.
 local function searchBox(qty) return AzerothCommune.RechercheObjets(frame, qty, track) end
 
