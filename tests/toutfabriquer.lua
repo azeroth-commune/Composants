@@ -477,12 +477,10 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         assertEquals("Envoyé à Bélégar", b:GetText())
         assertTrue(not b:IsEnabled(), "envoyé : grisé")
         -- Les pièces envoyées sont chez « autres persos » (comptés d'office par les Besoins) : rien à racheter.
-        local alts = ComposantsDB.options.alts
-        ComposantsDB.options.alts = true
-        local minerai = Composants.Arbre(p).caseDe.I2771
-        ComposantsDB.options.alts = alts
-        assertEquals(4, minerai.have[4], "les 4 minerais chez Bélégar")
-        assertEquals(0, minerai.need, "rien à racheter")
+        -- (Composants.Arbre ne rend que des faits nommés, #57 : on lit ce qui reste à acheter, AAcheter.)
+        for _, a in ipairs(Composants.AAcheter()) do
+            assertTrue(not (a.projet == p.name and a.id == 2771), "rien à racheter : " .. a.qte .. " minerais")
+        end
     end)
     MailFrame:Hide(); FireEvent("MAIL_CLOSED")
     for n in pairs(faux) do _G[n] = G[n] end

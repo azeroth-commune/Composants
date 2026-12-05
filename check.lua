@@ -803,14 +803,30 @@ donnees({ scan = "hier", hv = { [2770] = { tiers = { { price = 10, qty = 999 } }
   [2841] = { tiers = { { price = 100, qty = 999 } } }, [5541] = { tiers = { { price = 99999, qty = 9 } } } },
   recettes = {
     [1] = { name = "Marteau", output = 5541, profession = "Forge", reagents = { { id = 2841, qty = 10 } } },
-    [3] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2770, qty = 1 }, { id = 2771, qty = 1 } } } } })
+    [3] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2770, qty = 1 }, { id = 2771, qty = 1 } } },
+    [4] = { name = "Tube en bronze", output = 4371, profession = "Ingénierie", reagents = { { id = 2841, qty = 4 } } } } })
+-- Les entrées d'un bloc (#57) : la quantité lien par lien, et ce qu'un autre bloc livre. Le marteau (Forge, 10 barres) et
+-- le tube (Ingénierie, 4 barres) se partagent la case du bronze (14) : 10 entrent dans la Forge, 4 dans l'Ingénierie.
+do
+  local p = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 }, { id = 4371, qty = 1 } } })
+  Composants.Choix(p, 2841, "fabriquer")
+  local a = Composants.Arbre(p, true)
+  local function entree(b, id) for _, e in ipairs(b.entre) do if e.id == id then return e end end end
+  local forge, inge, mine = a.blocDe.Forge, a.blocDe["Ingénierie"], a.blocDe.Minage
+  assert(entree(forge, 2841).qty == 10 and entree(forge, 2841).autreBloc == true, "la Forge reçoit 10 barres du minage, pas 14")
+  assert(entree(inge, 2841).qty == 4 and entree(inge, 2841).autreBloc == true, "l'Ingénierie en reçoit 4")
+  assert(entree(mine, 2770).qty == 7 and entree(mine, 2770).autreBloc == false, "le minerai acheté : pas d'un autre bloc")
+  assert(mine.livre[1].id == 2841 and mine.livre[1].qty == 14, "le minage livre les 14 barres")
+  Composants.Supprimer(p.id)
+end
 do
   local pa = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 } } })
   local pb = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 } } })
-  assert(Composants.Arbre(pb, true).caseDe.I2841.made == 10, "témoin : le bronze se fond")
+  local function bronze(q) local m = Composants.Arbre(q, true).blocDe.Minage return m and m.livre[1].id == 2841 and m.livre[1].qty or 0 end
+  assert(bronze(pb) == 10, "témoin : le bronze se fond")
   assert(Composants.Choix(pa, 2841, "acheter") and pa.choix[2841] == "acheter" and not pb.choix, "le choix va au projet A")
-  assert(Composants.Arbre(pa, true).caseDe.I2841.made == 0 and not Composants.Arbre(pa, true).blocDe.Minage, "projet A : bronze acheté, plus de bloc du minage")
-  assert(Composants.Arbre(pb, true).caseDe.I2841.made == 10 and Composants.Arbre(pb, true).blocDe.Minage, "projet B : inchangé")
+  assert(bronze(pa) == 0 and not Composants.Arbre(pa, true).blocDe.Minage, "projet A : bronze acheté, plus de bloc du minage")
+  assert(bronze(pb) == 10, "projet B : inchangé")
   assert(Composants.Choix(pa, 2841, nil) and pa.choix == nil, "sans choix : le calcul des prix décide")
 end
 print("Composants : choix de case propres à chaque projet OK")
@@ -863,7 +879,45 @@ do
   assert(Composants.Projet(p.id) == p and Composants.Projets()[#Composants.Projets()] == p, "lire par identité, lister")
   -- L'arbre d'une table { lines, choix } qui n'est pas un projet (la part d'une commande Handshake), sans stock déduit.
   local part = Composants.Arbre({ lines = { { id = 2841, qty = 4 } }, choix = { [2841] = "fabriquer" } }, true)
-  assert(part.caseDe.T1.made == 4 and part.caseDe.I2770.need == 2, "l'arbre d'une part")
+  local mine = part.blocDe.Minage
+  local function entre(b, id) for _, e in ipairs(b.entre) do if e.id == id then return e end end end
+  assert(mine and mine.livre[1].id == 2841 and mine.livre[1].qty == 4 and entre(mine, 2770).qty == 2
+    and entre(mine, 2770).autreBloc == false, "l'arbre d'une part")
+  -- Composants.Arbre ne rend que des faits nommés (#57) : une table neuve, aucun champ de l'intérieur (cases, plan…).
+  local PROMIS = {
+    arbre = { blocs = "blocs", blocDe = "blocDe", entrees = "paires", apports = "paires", lignes = "lignes", total = true, incomplete = true },
+    bloc = { key = true, best = true, artisans = "artisans", livre = "paires", entre = "entrees" },
+    artisan = { name = true, rank = true, known = true }, paire = { id = true, qty = true },
+    entree = { id = true, qty = true, autreBloc = true }, ligne = { cout = true, apports = "qtes" },
+  }
+  local function liste(t, forme, quoi) for _, x in ipairs(t) do forme(x, quoi) end end
+  local function champs(t, promis, quoi)
+    for k, v in pairs(t) do
+      local f = promis[k]
+      assert(f, ("%s : champ non promis « %s »"):format(quoi, tostring(k)))
+      if f == "blocs" then liste(v, function(b) champs(b, PROMIS.bloc, "bloc") end)
+      elseif f == "blocDe" then
+        for m, b in pairs(v) do
+          local dans = false
+          for _, x in ipairs(t.blocs or {}) do dans = dans or x == b end
+          assert(dans and b.key == m, "blocDe[métier] : le bloc de blocs qui a cette clé")
+          champs(b, PROMIS.bloc, "bloc")
+        end
+      elseif f == "paires" then liste(v, function(x) champs(x, PROMIS.paire, quoi .. "." .. k) end)
+      elseif f == "entrees" then liste(v, function(x) champs(x, PROMIS.entree, "entrée") end)
+      elseif f == "artisans" then liste(v, function(x) champs(x, PROMIS.artisan, "artisan") end)
+      elseif f == "lignes" then liste(v, function(x) champs(x, PROMIS.ligne, "ligne") end)
+      elseif f == "qtes" then for id, q in pairs(v) do assert(type(id) == "number" and type(q) == "number", "apports d'une ligne") end end
+    end
+  end
+  local pa = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 }, { id = 2870, qty = 1 } } })
+  Composants.Choix(pa, 2841, "fabriquer")
+  local faits = Composants.Arbre(pa, true, { [2770] = true })
+  assert(#faits.blocs > 1 and #faits.apports > 0 and #faits.lignes == 2, "un arbre à plusieurs blocs, avec un apport")
+  champs(faits, PROMIS.arbre, "Composants.Arbre")
+  champs(part, PROMIS.arbre, "Composants.Arbre")
+  assert(Composants.Arbre(pa, true) ~= Composants.Arbre(pa, true), "une table neuve à chaque appel")
+  Composants.Supprimer(pa.id)
 end
 print("Composants : API publique OK")
 
@@ -928,7 +982,7 @@ do
   local p = Composants.NouveauProjet({ name = "Tranche" })
   Composants.Tenir(p, "tenu par Maîtrise", { { recette = 2659, fois = 5 }, { recette = 7420, fois = 3 } })
   -- La barre de bronze : 1 pc à l'HV, 50 en sac, fabriquée quand même, avec cette recette, 5 fois (2 barres par fonte).
-  local res = Composants.Arbre(p, true)
+  local res = ns.projetArbre(p, { unlearned = true })
   local barre = res.caseDe.T1
   assert(barre and barre.id == 2841 and barre.kind == "target" and barre.made == 10 and barre.crafts == 5 and barre.recipeKey == 2659
     and barre.need == 0, "fabrication : la case racine fabriquée avec sa recette")
@@ -942,7 +996,7 @@ do
   assert(ns.dessinArbre(res).byKey.I10940.col == 0, "la poussière de l'enchantement dessinée à l'étage des lignes")
   -- Choix de case : « acheter » l'objet d'une fabrication ne touche pas sa racine, toujours fabriquée (Composants#9) ; dessous, libres.
   assert(Composants.Choix(p, 2841, "acheter"), "acheter l'objet d'une fabrication : accepté (ses autres cases)")
-  local achete = Composants.Arbre(p, true).caseDe.T1
+  local achete = ns.projetArbre(p, { unlearned = true }).caseDe.T1
   assert(achete.made == 10 and achete.need == 0 and achete.choix == nil, "la racine reste fabriquée, sans choix affiché")
   Composants.Choix(p, 2841, nil)
   -- Tenir refuse des lignes invalides en entier, le projet reste tel quel (Composants#9).
@@ -952,7 +1006,7 @@ do
     assert(ok == false and type(raison) == "string" and p.lines == lignesAvant, "Tenir : ligne invalide refusée")
   end
   assert(res.caseDe.I2840.made == 5, "témoin : le cuivre se fond (le minerai est moins cher)")
-  assert(Composants.Choix(p, 2840, "acheter") and Composants.Arbre(p, true).caseDe.I2840.made == 0, "dessous, libre : cuivre acheté")
+  assert(Composants.Choix(p, 2840, "acheter") and ns.projetArbre(p, { unlearned = true }).caseDe.I2840.made == 0, "dessous, libre : cuivre acheté")
   Composants.Choix(p, 2840, nil)
   -- Les Besoins : la barre fabriquée n'y est pas ; la poussière, avec le stock de mes sacs et d'un autre perso.
   local function besoin(r, id) for _, l in ipairs((ns.orderNeeds(r))) do if l.id == id then return l end end end
@@ -972,7 +1026,7 @@ do
   assert(ns.projetArbre(autre).valeur == nil, "toutes faites : plus de valeur à l'HV")
   assert(ns.compterFabrication(2659) == p and p.faites[2659] == 1 and autre.faites[2659] == 1, "plus rien à l'affiché : le suivant")
   ns.compterFabrication(2659); ns.compterFabrication(2659)
-  local reste = Composants.Arbre(p, true)
+  local reste = ns.projetArbre(p, { unlearned = true })
   assert(reste.caseDe.T1.made == 4 and reste.caseDe.T1.crafts == 2 and reste.caseDe.I2840.qty == 2, "3 faites sur 5 : 2 fontes, 4 barres")
   assert(reste.total == 2 * 2 + 2 * 10 + 3 * 50, "le coût du reste seulement")
   assert(besoin(ns.besoinsArbre(p, { bags = true, unlearned = true }), 2770).required == 2, "les Besoins du reste")
@@ -981,7 +1035,7 @@ do
   ns.projetPhase(p, "fabriquer")
   ns.compterFabrication(2659); ns.compterFabrication(2659)
   assert(ns.compterFabrication(2659) == nil and p.faites[2659] == 5, "les 5 faites : plus rien à compter")
-  reste = Composants.Arbre(p, true)
+  reste = ns.projetArbre(p, { unlearned = true })
   assert(reste.caseDe.T1.made == 0 and not reste.caseDe.I2840 and reste.caseDe.I10940.qty == 3, "la fonte finie ; l'enchantement reste")
   Composants.Tenir(p, "tenu par Maîtrise", { { recette = 2659, fois = 5 }, { recette = 7420, fois = 3 } })
   assert(not p.faites and p.phase == nil, "nouvelles lignes : les faites oubliées, Préparer")
@@ -1006,16 +1060,16 @@ do
       [2657] = { name = "Fonte du cuivre", output = 2840, profession = "Minage", reagents = { { id = 2770, qty = 1 } } }, -- sans cast
       [7420] = { name = "Enchanter le plastron - Vie mineure", profession = "Enchantement", cast = 5, reagents = { { id = 10940, qty = 1 } } } } })
   local p = Composants.NouveauProjet({ name = "Temps", lines = { { recette = 2659, fois = 5 }, { recette = 7420, fois = 3 } } })
-  local res = Composants.Arbre(p, true) -- 5 fontes de bronze × 3 s (des fabrications, pas les 10 barres), 3 enchantements × 5 s
+  local res = ns.projetArbre(p, { unlearned = true }) -- 5 fontes de bronze × 3 s (des fabrications, pas les 10 barres), 3 enchantements × 5 s
   assert(res.temps == 30 and res.tempsIncomplet and res.blocDe.Minage.temps == 15 and res.blocDe.Minage.tempsIncomplet,
     "le cuivre fondu n'a pas de temps : au moins")
   assert(ns.texteTemps(res) == "au moins 30 s" and ns.texteTemps(res.blocDe.Minage) == "au moins 15 s", ns.texteTemps(res))
   assert(ns.dessinArbre(res).groupOf.Minage.label:find(" · au moins 15 s$"), "sur la ligne de l'étape")
   Composants.Choix(p, 2840, "acheter") -- le cuivre acheté : tous les temps connus
-  res = Composants.Arbre(p, true)
+  res = ns.projetArbre(p, { unlearned = true })
   assert(res.temps == 30 and not res.tempsIncomplet and ns.texteTemps(res) == "30 s", tostring(ns.texteTemps(res)))
   ns.projetPhase(p, "fabriquer"); ns.compterFabrication(2659); ns.compterFabrication(2659)
-  assert(Composants.Arbre(p, true).temps == 3 * 3 + 15, "il suit les fabrications faites")
+  assert(ns.projetArbre(p, { unlearned = true }).temps == 3 * 3 + 15, "il suit les fabrications faites")
   assert(ns.duree(45) == "45 s" and ns.duree(129) == "2 min" and ns.duree(3900) == "1 h 05", ns.duree(3900))
   assert(ns.texteTemps({ temps = 0, tempsIncomplet = true }) == "temps inconnu" and ns.texteTemps({ temps = 0 }) == nil)
   -- Pendant une fabrication : compte à rebours, les secondes de l'incantation en cours en moins, « 2 min 40 s » sous 10 min.
@@ -1026,10 +1080,10 @@ do
   -- Une ligne fabrication finie : sa case dit ce qu'elle a fait (en objets) et reste dans son étape.
   p = Composants.NouveauProjet({ name = "Finie", lines = { { recette = 2659, fois = 2 }, { recette = 2657, fois = 3 } } })
   ns.projetPhase(p, "fabriquer"); ns.compterFabrication(2659)
-  res = Composants.Arbre(p, true)
+  res = ns.projetArbre(p, { unlearned = true })
   assert(res.caseDe.T1.faites == 2 and res.caseDe.T1.made == 2, "entamée : 2 barres faites, 2 à faire")
   ns.compterFabrication(2659)
-  res = Composants.Arbre(p, true)
+  res = ns.projetArbre(p, { unlearned = true })
   local t1 = res.caseDe.T1
   assert(t1.made == 0 and t1.faites == 4 and not res.caseDe.T2.faites, "finie : 4 barres de bronze faites")
   local gr = ns.dessinArbre(res)

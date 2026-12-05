@@ -33,10 +33,20 @@ Composants = {
   -- des cases. Dessous, les choix de case restent libres. Renvoie true, ou false, raison : des lignes invalides (recette
   -- absente de la base, fabrication sans nombre de fois, objet sans quantité) sont refusées, le projet reste tel quel.
   Tenir = function(p, raison, lignes) return ns.projetTenir(p, raison, lignes) end,
-  -- L'arbre et les blocs : p = un projet, ou toute table { lines, choix }. sansStock = true : toutes les recettes, aucun
-  -- stock déduit (ce que verrait un artisan) ; sinon les options du calcul (réglages). apports = { [id] = true } facultatif : ces
-  -- cases sortent de l'arbre. Renvoie { roots, cases, caseDe, liens, blocs, blocDe, livraisons, total, incomplete, valeur, rapporte }.
-  Arbre = function(p, sansStock, apports) return ns.projetArbre(p, sansStock and { unlearned = true } or nil, apports) end,
+  -- L'arbre et les blocs, en faits nommés : p = un projet, ou toute table { lines, choix }. sansStock = true : toutes les
+  -- recettes, aucun stock déduit (ce que verrait un artisan) ; sinon les options du calcul (réglages). apports = { [id] = true }
+  -- facultatif : ces cases (et ce qu'il y a dessous) sortent de l'arbre. Une table neuve, rien d'autre que :
+  -- { blocs, blocDe, entrees, apports, lignes, total, incomplete }
+  --   blocs = un par métier, de la dernière étape à la première ; blocDe[métier] le même. Un bloc = { key (le métier),
+  --     best (qui en connaît le plus, ou nil), artisans = { { name, rank, known (combien de ses recettes) } },
+  --     livre = { { id, qty } } (ce qu'il livre : aux autres blocs, et les objets du projet qu'il fabrique),
+  --     entre = { { id, qty, autreBloc } } (ce qui entre dans ses cases sans en être ; qty = la somme des liens de ses cases
+  --     vers cette case, pas toute la case ; autreBloc = true si un autre bloc le livre) } ;
+  --   entrees = { { id, qty } } : toutes les cases sauf les lignes (ce qu'on peut apporter au projet entier), case entière ;
+  --   apports = { { id, qty } } : les cases fournies (apports), triées par identifiant ;
+  --   lignes[i] = { cout, apports = { [id] = qté } } : la ligne i de p, son coût et ce qu'elle prend des apports ;
+  --   total (le coût), incomplete (un prix manque).
+  Arbre = function(p, sansStock, apports) return ns.faitsArbre(ns.projetArbre(p, sansStock and { unlearned = true } or nil, apports)) end,
   -- Ce qui reste à acheter à l'HV pour chaque projet pas fini (ni Brouillon ni Transformations) : le calcul de la liste
   -- d'Auctionator des Besoins (sans la Récolte ni ce qu'un marchand vend), projet par projet, dans l'ordre de la liste.
   -- { { projet = nom, id = itemID, qte = n }, … }. Calcule l'arbre de chaque projet : sur un rafraîchissement, pas à chaque frame.
@@ -64,7 +74,7 @@ Composants = {
   -- lesquels il a pris en charge (confiés : réduits à une seule case). f = { confie = fn(p, bloc) → vrai si confié ;
   -- bloc = fn(zone, p, bloc, confie) dessine dans zone, un Frame posé par Composants (confié : la case du bloc ; sinon
   -- une bande haute de 16 sur sa ligne de titre, dont f règle la largeur) ; apports = fn(p) → { [itemID] = true } ou nil,
-  -- les cases fournies par un autre, qui sortent de l'arbre }. bloc = un bloc de Composants.Arbre(p).blocs, ou nil = le
+  -- les cases fournies par un autre, qui sortent de l'arbre }. bloc = un bloc de Composants.Arbre(p).blocs (ses faits nommés), ou nil = le
   -- projet entier (sa bande : la ligne d'en-tête de l'arbre). Jamais appelé pour le Brouillon. Un seul fournisseur ;
   -- rend celui d'avant (nil retire le fournisseur).
   -- L'emplacement des Besoins (CONTEXT.md, Besoins), le même fournisseur, champs facultatifs : besoins = fn(zone, p) →

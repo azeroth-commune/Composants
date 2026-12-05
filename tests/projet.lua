@@ -248,7 +248,8 @@ local function lignesBesoins()
 end
 local function casesDe(p)
     local t = {}
-    for _, n in ipairs(Composants.Arbre(p).cases) do t[n.id] = true end
+    for _, e in ipairs(Composants.Arbre(p).entrees) do t[e.id] = true end -- toutes les cases sauf les lignes (#57)
+    for _, l in ipairs(p.lines) do if l.id then t[l.id] = true end end
     return t
 end
 
@@ -598,7 +599,9 @@ test("projet tenu à lignes fabrication : la racine toujours fabriquée, l'encha
         barre:Click()
         assertNil(p.choix and p.choix[2841], "clic sur la racine : aucun choix")
         assertTrue(Composants.Choix(p, 2841, "acheter"))
-        assertEquals(10, Composants.Arbre(p, true).caseDe.T1.made, "la racine reste fabriquée")
+        local mine = Composants.Arbre(p, true).blocDe.Minage
+        assertEquals(2841, mine and mine.livre[1].id, "la racine reste fabriquée")
+        assertEquals(10, mine.livre[1].qty, "les 10 barres")
         Composants.Choix(p, 2841, nil)
         -- Dessous, libre : la barre de cuivre achetée toute faite, puis retour au calcul.
         assertNotNil(de[2840], "la barre de cuivre sous le bronze")

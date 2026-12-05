@@ -174,10 +174,11 @@ function ns.demander(p, quoi, ...)
 end
 -- Le bloc (nil = le projet entier) est-il confié ?
 local function confie(p, bloc) return ns.demander(p, "confie", p, bloc) and true or false end
--- Les blocs confiés de p, sur son arbre res : entier = le projet entier l'est ; confies = { [métier] = true }.
+-- Les blocs confiés de p, sur son arbre res : entier = le projet entier l'est ; confies = { [métier] = true }. Le
+-- fournisseur reçoit le bloc des faits nommés (ns.faitsArbre), jamais celui de l'intérieur.
 function ns.confies(p, res)
   local entier, confies = #res.roots > 0 and confie(p, nil), {}
-  for _, grp in ipairs(res.blocs) do confies[grp.key] = confie(p, grp) or nil end
+  for _, b in ipairs(ns.faitsArbre(res).blocs) do confies[b.key] = confie(p, b) or nil end
   return entier, confies
 end
 -- La part des blocs confiés (confies = { [métier] = true }) dans l'arbre res, une quantité par case : { [case] = n } —
@@ -686,6 +687,55 @@ function ns.projetArbre(p, opts, apports)
   res.valeur, res.rapporte = valeurHV(roots, total, incomplete, valeurStock(roots))
   blocs(res, ns.crafters())
   return res
+end
+
+-- Les faits nommés de l'arbre res (API.lua, Composants.Arbre) : une table neuve, rien de l'intérieur (ni cases, ni plan).
+-- Un bloc : key, best, artisans, livre = { { id, qty } }, entre = { { id, qty, autreBloc } } (ce qui entre dans ses
+-- cases sans en être : la somme des liens de ses cases vers cette case, autreBloc = livré par un autre bloc). entrees :
+-- toutes les cases sauf les lignes (ce qu'on peut apporter au projet entier) ; apports : les cases fournies, triées par
+-- identifiant ; lignes[i] = { cout, apports = { [id] = qté } }, le coût de la ligne i et ses apports.
+-- Gardés par arbre (une table faible) : l'emplacement du bloc les passe au fournisseur à chaque dessin.
+local faitsDe = setmetatable({}, { __mode = "k" })
+function ns.faitsArbre(res)
+  if faitsDe[res] then return faitsDe[res] end
+  local f = { blocs = {}, blocDe = {}, entrees = {}, apports = {}, lignes = {}, total = res.total, incomplete = res.incomplete }
+  local lien, enBloc = {}, {}
+  for _, e in ipairs(res.liens) do lien[e.from.key .. ">" .. e.to.key] = e.qty end
+  for _, grp in ipairs(res.blocs) do for _, n in ipairs(grp.cases) do enBloc[n] = grp end end
+  for _, grp in ipairs(res.blocs) do
+    local b, vu = { key = grp.key, best = grp.best, artisans = {}, livre = {}, entre = {} }, {}
+    for i, c in ipairs(grp.crafters) do b.artisans[i] = { name = c.name, rank = c.rank, known = c.known } end
+    for i, id in ipairs(grp.deliver) do b.livre[i] = { id = id, qty = grp.qty[id] } end
+    for _, n in ipairs(grp.cases) do
+      for _, k in ipairs(n.children) do
+        if enBloc[k] ~= grp then
+          local x = vu[k.id]
+          if not x then
+            x = { id = k.id, qty = 0, autreBloc = grp.inputs[k.id] or false }
+            vu[k.id], b.entre[#b.entre + 1] = x, x
+          end
+          x.qty = x.qty + lien[n.key .. ">" .. k.key]
+        end
+      end
+    end
+    f.blocs[#f.blocs + 1], f.blocDe[grp.key] = b, b
+  end
+  for _, n in ipairs(res.cases) do
+    if n.kind ~= "target" then f.entrees[#f.entrees + 1] = { id = n.id, qty = n.qty } end
+    if n.apport > 0 then f.apports[#f.apports + 1] = { id = n.id, qty = n.apport } end
+  end
+  table.sort(f.apports, function(a, b) return a.id < b.id end)
+  for i, r in ipairs(res.roots) do
+    local l = { cout = r.cost or 0, apports = {} }
+    local function visite(n)
+      if n.how == "apport" then l.apports[n.id] = (l.apports[n.id] or 0) + n.qty return end
+      for _, c in ipairs(n.parts or {}) do visite(c) end
+    end
+    visite(r)
+    f.lignes[i] = l
+  end
+  faitsDe[res] = f
+  return f
 end
 
 ---------------------------------------------------------------------------------------------------
