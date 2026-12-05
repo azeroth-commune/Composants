@@ -1,23 +1,22 @@
 -- Composants, « acheter ou fabriquer » : pour un objet et une quantité, le moins cher entre l'acheter (marchand
 -- ou hôtel des ventes) et le fabriquer, en redescendant dans les composants (barre de fer -> minerai de fer).
--- Les données : Donnees.lua (toutes par le socle Azeroth Commune). Par défaut seules les recettes connues d'un de tes persos
--- comptent ; l'option « recettes pas apprises » ajoute celles vues mais pas apprises.
+-- Les données : les questions du socle Azeroth Commune (Donnees.lua). Par défaut seules les recettes connues d'un de tes
+-- persos comptent ; l'option « recettes pas apprises » ajoute celles vues mais pas apprises.
 -- Les prix de l'HV suivent les paliers du dernier scan : 20 barres coûtent les moins chères, puis les suivantes.
 local _, ns = ...
 
 local MAX_DEPTH = 10 -- garde-fou ; les boucles (A fait B fait A) sont coupées par path
 
 
--- Prix d'achat (marchand ou HV palier par palier) et prix marchands : ceux du socle (lib:PrixAchat,
--- lib:PrixMarchands), les mêmes que pour la caution et le Journal du Négoce.
+-- Prix d'achat (marchand ou HV palier par palier) : la question du socle (AzerothCommune.PrixAchat, gardée le temps d'une
+-- image), la même que pour la caution et le Journal du Négoce.
 local lib = AzerothCommune
 
+-- Les recettes connues de l'un de mes personnages : { [clé] = true }.
 local function knownRecipes()
   local known = {}
-  for _, metiers in pairs(ns.knownRecipes()) do
-    for _, p in pairs(metiers) do
-      for key in pairs(p.known or {}) do known[key] = true end
-    end
+  for _, p in ipairs(lib.Personnages()) do
+    for key in pairs(ns.connuesDe(p.guid)) do known[key] = true end
   end
   return known
 end
@@ -131,7 +130,7 @@ function plan(id, qty, ctx, depth, path)
   else have, need = take(ctx.stock, id, qty) end
   local node = { id = id, qty = qty, have = have, need = need }
   if need == 0 then node.cost, node.how, node.craftable = 0, "stock", canCraft or nil return node end
-  local cost, how, partial = lib:PrixAchat(id, need, ctx.market, ctx.vendors)
+  local cost, how, partial = lib.PrixAchat(id, need)
   node.cost, node.how, node.partial, node.buy = cost, how, partial, cost
   if depth >= MAX_DEPTH or path[id] or not ctx.by[id] then return node end
   node.craftable = true
@@ -194,28 +193,27 @@ end
 ns.shopping = shopping
 
 -- Le stock selon les options : mes sacs (lus à l'instant) et mon courrier (dernier passage à la boîte ; « Déduire mes
--- sacs »), ma banque (dernier passage), mes autres persos (relevés par le socle, courrier compris). Une lettre a la forme
--- d'un sac (items) ; son objet porte son id, ou à défaut son lien.
+-- sacs »), ma banque (dernier passage), mes autres persos (relevés par le socle, courrier compris) : l'Inventaire du socle.
 local function buildStock(opts)
   if not (opts.bags or opts.bank or opts.alts) then return nil end
   local stock = {}
-  local function add(containers, pool)
-    for _, bag in pairs(containers or {}) do
-      for _, it in ipairs(bag.items or {}) do
-        local id = it.id or tonumber(it.link and it.link:match("item:(%d+)"))
-        if id then
-          stock[id] = stock[id] or { 0, 0, 0, 0 }
-          stock[id][pool] = stock[id][pool] + (it.count or 1)
-        end
+  local function add(inv, lieu, pool)
+    for id, o in pairs(inv or {}) do
+      if o[lieu] > 0 then
+        stock[id] = stock[id] or { 0, 0, 0, 0 }
+        stock[id][pool] = stock[id][pool] + o[lieu]
       end
     end
   end
-  local me, inv = UnitGUID("player"), ns.inventaires()
-  if opts.bags then add(ns.mesSacs(), 1); add(inv[me] and inv[me].mail, 2) end
-  if opts.bank then add(inv[me] and inv[me].bank, 3) end
+  local me, inv = UnitGUID("player"), lib.Inventaire()
+  if opts.bags then add(inv, "sacs", 1); add(inv, "courrier", 2) end
+  if opts.bank then add(inv, "banque", 3) end
   if opts.alts then
-    for key, c in pairs(inv) do
-      if key ~= me then add(c.bags, 4); add(c.bank, 4); add(c.mail, 4) end
+    for _, p in ipairs(lib.Personnages()) do
+      if p.guid ~= me then
+        local autre = lib.Inventaire(p.guid)
+        add(autre, "sacs", 4); add(autre, "banque", 4); add(autre, "courrier", 4)
+      end
     end
   end
   return stock
@@ -224,10 +222,10 @@ end
 -- Calcul complet d'une ligne l d'un projet (Projet.lua) : un objet { id, qty } ou une fabrication { recette, fois }, avec
 -- ses choix de case et les cases retirées (apports). stock : celui laissé par la ligne précédente (nil = le construire) ; il
 -- est renvoyé pour la suivante.
-function ns.craftPlan(l, opts, stock, apports, choix, vendors)
-  local market, known = ns.market(), knownRecipes()
-  local ctx = { market = market and market.items, by = recipesByOutput(true, known), known = known, unlearned = opts.unlearned,
-    stock = stock or buildStock(opts), force = choix, apports = apports, vendors = vendors or lib:PrixMarchands() }
+function ns.craftPlan(l, opts, stock, apports, choix)
+  local known = knownRecipes()
+  local ctx = { by = recipesByOutput(true, known), known = known, unlearned = opts.unlearned, stock = stock or buildStock(opts),
+    force = choix, apports = apports }
   local node = l.recette and fabrication(l.recette, l.fois, ctx) or plan(l.id, l.qty, ctx, 0, {})
-  return node, market, ctx.stock, ctx.vendors
+  return node, ctx.stock
 end

@@ -123,7 +123,7 @@ end
 -- courrier relevés, lettres envoyées comprises (le socle les met à son courrier dès l'envoi).
 local function lettre(f, artisans, moi)
   local factions = {}
-  for guid, c in pairs(ns.inventaires()) do factions[guid] = c.character and c.character.faction end
+  for _, p in ipairs(AzerothCommune.Personnages()) do factions[p.guid] = p.faction end
   f.a = ns.destinataireLettre(f.recette.profession, artisans, moi, factions)
   if not f.a then f.etat = "personne" return end
   f.lettres, f.suivante = ns.contenuLettre(ns.besoinsArbre(f.p), ns.emplacementsDesSacs(), ns.detenuPar(f.a.key))
@@ -144,7 +144,7 @@ function ns.prochaineDuProjet(p, metier)
   for _, c in ipairs(artisans) do if c.key == moi then miens = c.ranks end end
   -- Aucun métier relevé pour le personnage connecté : rien n'est déduit, tout est à lui comme avant (« Ouvre Forge »).
   -- Relevé sans aucun métier (un personnage de négoce) : rien n'est à lui, c'est lui qui envoie.
-  local sansReleve = ns.metiers()[moi] == nil and not next(miens)
+  local sansReleve = AzerothCommune.Metiers(moi) == nil
   local function mien(recette) return sansReleve or not recette.profession or miens[recette.profession] ~= nil end
   -- Une recette pas apprise dont le patron est dans les sacs : l'apprendre d'abord (etat = "apprendre", f.patron l'objet ;
   -- le bouton l'utilise). Apprise, le patron quitte les sacs et l'étape passe d'elle-même.

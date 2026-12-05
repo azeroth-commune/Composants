@@ -12,10 +12,10 @@ local function liste(noms)
   return table.concat(noms, ", ", 1, MAX) .. (" +%d"):format(#noms - MAX)
 end
 
--- Le cache : utilise[id] = { noms de projets }, producteurs[id] = { clés de recettes }, persos, lignes[id] (déjà calculées).
+-- Le cache : utilise[id] = { noms de projets }, producteurs[id] = { clés de recettes }, lignes[id] (déjà calculées).
 -- Vidé à chaque changement d'un projet (le signal de Projet.lua), et refait au plus une fois par minute : la base des
 -- recettes ne signale pas ses changements.
--- ponytail: 60 s faute de signal ; lib:Signaler("base des recettes") côté socle permettra de s'en passer.
+-- ponytail: 60 s faute de signal ; un rappel AzerothCommune.QuandChange("BaseDesRecettes", …) côté socle permettra de s'en passer.
 local cache, fait = nil, 0
 ns.quandChange(function() cache = nil end)
 
@@ -42,7 +42,7 @@ local function construire()
       table.insert(producteurs[r.output], cle)
     end
   end
-  cache, fait = { utilise = utilise, producteurs = producteurs, persos = ns.knownRecipes(), lignes = {} }, GetTime()
+  cache, fait = { utilise = utilise, producteurs = producteurs, lignes = {} }, GetTime()
 end
 
 -- Les lignes de l'infobulle d'un objet : { "Utilisé dans : …", "Fabriqué par : …" }, une seule ou aucune si inutile.
@@ -52,13 +52,11 @@ function ns.lignesInfobulle(id)
   if l then return l end
   l = {}
   if cache.utilise[id] then l[#l + 1] = "Utilisé dans : " .. liste(cache.utilise[id]) end
-  local qui = {}
-  for guid, metiers in pairs(cache.persos) do
-    local sait = false
-    for _, cle in ipairs(cache.producteurs[id] or {}) do
-      for _, m in pairs(metiers) do sait = sait or (m.known and m.known[cle] ~= nil) end
+  local qui, vu = {}, {}
+  for _, cle in ipairs(cache.producteurs[id] or {}) do
+    for _, guid in ipairs(AzerothCommune.QuiSaitFabriquer(cle)) do
+      if not vu[guid] then vu[guid], qui[#qui + 1] = true, ns.prenom(guid) end
     end
-    if sait then qui[#qui + 1] = ns.prenom(guid) end
   end
   table.sort(qui)
   if #qui > 0 then l[#l + 1] = "Fabriqué par : " .. liste(qui) end

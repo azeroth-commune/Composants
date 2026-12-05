@@ -1,76 +1,72 @@
 -- Vérification hors jeu (non chargée par la TOC) : luajit Composants/check.lua, depuis le dossier des add-ons.
--- Juste assez de l'API WoW pour le calcul. Le socle Azeroth Commune est chargé avant, comme dans le jeu : ses
--- SavedVariables (AzerothCommuneDB, AzerothCommuneItems, AzerothCommuneMarket) servent de données, lues par ses vrais
--- accesseurs. Rien de relevé n'est écrit dans ComposantsDB (ADR 0002 de l'atelier). Handshake n'est pas chargé : Composants
--- sert seul (ses tests avec Composants sont dans Handshake/check.lua).
+-- Juste assez de l'API WoW pour le calcul. Le socle Azeroth Commune est chargé avant, comme dans le jeu, par son adapter de
+-- test (AzerothCommune/tests/adaptateur/socle.lua, #128) : les données relevées lui sont données en forme des réponses de
+-- ses questions (AC.remplir, qui remet d'abord le socle à neuf), jamais écrites dans ses SavedVariables. Rien de relevé n'est
+-- écrit dans ComposantsDB (ADR 0002 de l'atelier). Handshake n'est pas chargé : Composants sert seul (ses tests avec
+-- Composants sont dans Handshake/check.lua).
 local noop = function() end
-local stubMT = { __index = function() return noop end }
-CreateFrame = function() return setmetatable({}, stubMT) end
-SlashCmdList, StaticPopupDialogs, UISpecialFrames = {}, {}, {}
-C_Timer = { After = noop, NewTicker = noop }
+C_Timer = { After = noop, NewTicker = function() return { Cancel = noop } end }
 C_Item = { GetItemInfo = noop, GetItemIconByID = noop, GetItemCount = function() return 0 end }
-date, time = os.date, os.time
-GetTime = function() return 0 end
-UnitFactionGroup = function() return "Alliance" end
-geterrorhandler = function() return function(e) error(e, 0) end end
 -- Un perso est rangé sous son GUID ; son numéro de serveur est le royaume du socle.
 UnitGUID = function(u) if u == "player" then return "Player-6942-0000000E" end end
-AzerothCommuneDB, AzerothCommuneItems, AzerothCommuneMarket = { recipes = {}, chars = {}, lots = {} }, { items = {} }, {}
+UnitName = function() return "Moi", "Dupont" end
+local AC = dofile("AzerothCommune/tests/adaptateur/socle.lua")
 ComposantsDB = nil
 -- Rien de relevé dans les SavedVariables de Composants : seulement ses données propres.
 local RELEVES = { "recipes", "chars", "items", "market" }
 local function aucunReleve(quand)
   for _, k in ipairs(RELEVES) do assert((ComposantsDB or {})[k] == nil, quand .. " : relevé « " .. k .. " » écrit dans ComposantsDB") end
 end
--- Le socle (dépôt voisin, chargé avant Composants comme dans le jeu), fichiers dans l'ordre de sa TOC avec son espace de
--- noms privé. ponytail: ses fichiers générés (VendorData, RecettesReserve, CatalogueObjets, hors du repo) sont sautés : les
--- marchands et la réserve des recettes sont ceux du test (acns.recettesReserve).
-local acns = {}
-for f in io.open("AzerothCommune/AzerothCommune.toc"):read("*a"):gmatch("([%w_]+)%.lua") do
-  if f ~= "VendorData" and f ~= "RecettesReserve" and f ~= "CatalogueObjets" then assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", acns) end
-end
+-- Les rappels d'achat à l'HV que Composants demande au socle (QuandAchatHV), pour les appeler comme le fait son relevé.
+local rappelsAchat, quandAchatHV = {}, AzerothCommune.QuandAchatHV
+AzerothCommune.QuandAchatHV = function(self, fn) rappelsAchat[#rappelsAchat + 1] = fn return quandAchatHV(self, fn) end
 local ns = {}
 local TOC = io.open("Composants/Composants.toc"):read("*a")
 for f in TOC:gmatch("([%w_]+)%.lua") do assert(loadfile("Composants/" .. f .. ".lua"))("Composants", ns) end
+AzerothCommune.QuandAchatHV = quandAchatHV
 assert(Handshake == nil and Composants, "Composants chargé seul, son global posé")
 local commune = AzerothCommune
 assert(ns.newWindow == commune.Fenetre and ns.money == commune.Argent, "fenêtres et montants : ceux du socle")
+-- Un ensemble de clés (les recettes connues d'un métier, réponse de Metiers) : { [clé] = true }.
+local function ens(t) local s = {} for _, k in ipairs(t) do s[k] = true end return s end
 
--- Acheter ou fabriquer : 20 barres de fer, barre à l'HV plus chère que son minerai fondu.
-
+-- Acheter ou fabriquer : 20 barres de fer, barre à l'HV plus chère que son minerai fondu. Les prix d'achat : la question du
+-- socle (PrixAchat), d'après les cours et les marchands donnés à l'adapter.
 local market = {
   [3575] = { min = 300, qty = 50, tiers = { { price = 300, qty = 10 }, { price = 310, qty = 40 } } }, -- barre
   [2772] = { min = 270, qty = 15, tiers = { { price = 270, qty = 15 } } },                            -- minerai : 15 seulement
 }
-assert(commune:PrixAchat(3575, 20, market) == 10 * 300 + 10 * 310, "achat palier par palier")
-local ore, how, partial = commune:PrixAchat(2772, 20, market)
+AC.remplir({ cours = market, marchands = { [2880] = 90 } })
+assert(commune.PrixAchat(3575, 20) == 10 * 300 + 10 * 310, "achat palier par palier")
+local ore, how, partial = commune.PrixAchat(2772, 20)
 assert(ore == 20 * 270 and how == "HV" and partial, "pas assez en vente : le reste au dernier prix, signalé")
-AzerothCommuneDB.vendors = { [1] = { items = { { id = 2880, price = 90, stack = 1 } } } }
-assert(select(2, commune:PrixAchat(2880, 2, market)) == "marchand")
+assert(select(2, commune.PrixAchat(2880, 2)) == "marchand")
 local by = { [3575] = { { key = 3307, known = true, r = { name = "Fonte du fer", made_min = 1, reagents = { { id = 2772, qty = 1 } } } } } }
-local p = ns.plan(3575, 20, { market = market, by = by }, 0, {})
+local p = ns.plan(3575, 20, { by = by }, 0, {})
 assert(p.how == "fabriquer" and p.cost == 5400 and p.buy == 6100 and p.parts[1].qty == 20, "fondre est moins cher")
 local list = ns.shopping(p, {})
 assert(list[2772].qty == 20 and not list[3575], "liste de courses : le minerai, pas la barre")
 market[2772].tiers[1].price = 400 -- minerai devenu cher : on achète la barre
-assert(ns.plan(3575, 20, { market = market, by = by }, 0, {}).how == "HV")
+AC.remplir({ cours = market })
+assert(ns.plan(3575, 20, { by = by }, 0, {}).how == "HV")
 -- Recette que personne n'a apprise : pas prise par le calcul, mais le « + » existe et la force.
 local byU = { [3575] = { { key = 3307, known = false, r = by[3575][1].r } } }
-local pu = ns.plan(3575, 20, { market = market, by = byU }, 0, {})
+local pu = ns.plan(3575, 20, { by = byU }, 0, {})
 assert(pu.how == "HV" and pu.craftable, "recette pas apprise : achetée, mais « + » possible")
-pu = ns.plan(3575, 20, { market = market, by = byU, force = { [3575] = "fabriquer" } }, 0, {})
+pu = ns.plan(3575, 20, { by = byU, force = { [3575] = "fabriquer" } }, 0, {})
 assert(pu.how == "fabriquer" and pu.known == false, "« + » : décomposé avec la recette pas apprise")
 -- Déjà en stock : « + » possible, et forcé il fabrique au lieu de prendre le stock.
-local ps = ns.plan(3575, 1, { market = market, by = by, stock = { [3575] = { 1, 0, 0, 0 } } }, 0, {})
+local ps = ns.plan(3575, 1, { by = by, stock = { [3575] = { 1, 0, 0, 0 } } }, 0, {})
 assert(ps.how == "stock" and ps.craftable, "en stock : « + » possible")
-ps = ns.plan(3575, 1, { market = market, by = by, stock = { [3575] = { 1, 0, 0, 0 } }, force = { [3575] = "fabriquer" } }, 0, {})
+ps = ns.plan(3575, 1, { by = by, stock = { [3575] = { 1, 0, 0, 0 } }, force = { [3575] = "fabriquer" } }, 0, {})
 assert(ps.how == "fabriquer" and ps.have[1] == 0 and ps.parts[1].id == 2772, "forcé : fabriqué, stock non pris")
 print("Composants : acheter ou fabriquer OK")
 
 -- Stock partagé entre deux lignes (seam interne ns.plan).
 market[2772].tiers[1].price = 270
+AC.remplir({ cours = market })
 local stock = { [2772] = { 15, 0, 5, 0 }, [3575] = { 4, 0, 0, 0 } } -- 20 minerais (15 sacs + 5 banque), 4 barres en sac
-local ctx = { market = market, by = by, stock = stock }
+local ctx = { by = by, stock = stock }
 local a = ns.plan(3575, 10, ctx, 0, {})  -- 1re ligne : 4 barres en stock, 6 à fondre avec 6 minerais du sac
 assert(a.have[1] == 4 and a.need == 6 and a.how == "fabriquer" and a.cost == 0, "barres du sac puis minerai du sac : gratuit")
 local b = ns.plan(3575, 20, ctx, 0, {})  -- 2e ligne : plus de barres ; 14 minerais restants (9 sac + 5 banque), 6 à acheter
@@ -79,27 +75,24 @@ assert(b.cost == 6 * 270)
 
 -- Les cases d'un projet (Projet.lua) : une par objet, le même stock pour toutes ses lignes. Les données sont celles que
 -- Composants lit (par le socle) : HV, recettes, persos ; mes sacs et ma banque.
-UnitName = function() return "Moi", "Dupont" end
 local MOI = UnitGUID("player")
 local TOUT = { unlearned = true } -- options de calcul : toutes les recettes, aucun stock
-local function donnees(d) -- d.sacs / d.banque = { [id] = nombre }, d.persos = fiches des autres persos dans la base du socle
-  local function sac(t)
-    local items = {}
-    for id, n in pairs(t or {}) do items[#items + 1] = { id = id, count = n } end
-    return { b = { items = items } }
+-- Les données, en forme des réponses des questions du socle (AC.remplir) : d.hv = les cours ({ [id] = { min, qty, tiers } }),
+-- d.sacs / d.banque / d.courrier = { [id] = nombre } de mon perso ; d.recettes, d.personnages, d.metiers, d.inventaires (des
+-- autres persos), d.marchands, d.objets : tels quels.
+local function donnees(d)
+  local mien = {}
+  for lieu, t in pairs({ sacs = d.sacs, banque = d.banque, courrier = d.courrier }) do
+    for id, n in pairs(t) do
+      mien[id] = mien[id] or {}
+      mien[id][lieu] = n
+    end
   end
-  AzerothCommuneMarket = { ["6942-Alliance"] = { scanned = "test", items = d.hv } }
-  AzerothCommuneDB.recipes = d.recettes
-  AzerothCommuneDB.chars = d.persos or {}
-  -- courrier : une lettre portant les objets, avec leur id ou, comme sur le socle de main, leur seul lien
-  local lettre = d.courrier and { items = {} }
-  for id, n in pairs(d.courrier or {}) do
-    table.insert(lettre.items, d.courrierParLien and { link = "|cff1eff00|Hitem:" .. id .. "::::::::60|h[Objet]|h|r", count = n } or { id = id, count = n })
-  end
-  AzerothCommuneDB.chars[MOI] = { bank = sac(d.banque), mail = lettre and { lettre } or nil }
-  commune.Conteneurs = function(garder) return garder("Backpack") and sac(d.sacs) or {} end -- mes sacs, lus à l'instant
+  local inventaires = { [MOI] = mien }
+  for guid, inv in pairs(d.inventaires or {}) do inventaires[guid] = inv end
+  AC.remplir({ cours = d.hv, scan = d.scan or "test", recettes = d.recettes, inventaires = inventaires, personnages = d.personnages,
+    metiers = d.metiers, marchands = d.marchands, objets = d.objets })
 end
-local realContainers = commune.Conteneurs
 donnees({ hv = market, recettes = { [3307] = { name = "Fonte du fer", output = 3575, reagents = { { id = 2772, qty = 1 } } } },
   sacs = { [2772] = 15, [3575] = 4 }, banque = { [2772] = 5 } })
 local fer = ns.nouveauProjet({ lines = { { id = 3575, qty = 10 }, { id = 3575, qty = 20 } } })
@@ -113,17 +106,18 @@ assert(arbre.caseDe.I2772.apport == 26 and arbre.caseDe.I2772.need == 0 and not 
 print("Composants : cases d'un projet, stock partagé OK")
 
 -- Valeur à l'HV (CONTEXT.md) : les objets du projet au prix le plus bas de l'HV × leur quantité ; ce que ça rapporte = la
--- valeur, moins la part de l'HV (5 %) et le dépôt 24 h (taux du socle × revente au marchand, compté comme perdu), moins le coût.
+-- valeur, moins la part de l'HV (5 %) et le dépôt d'une annonce de 8 h (Depot du socle : son taux, 20 % sans mesure, × revente
+-- au marchand, compté comme perdu), moins le coût. La revente au marchand : celle du jeu (son cache).
 local getItemInfo = C_Item.GetItemInfo
 C_Item.GetItemInfo = function(id) if id == 3575 then return "Barre de fer", nil, nil, nil, nil, nil, nil, nil, nil, nil, 100 end end
-AzerothCommuneDB.deposit = { rate24 = 0.2 }
 arbre = ns.projetArbre(fer, TOUT) -- 30 barres fondues : 30 minerais à 270 = 8 100
 assert(arbre.total == 8100 and not arbre.incomplete, "coût des 30 barres")
 assert(arbre.valeur == 30 * 300, "valeur : 30 barres au prix le plus bas de l'HV")
 -- 9 000 − 5 % = 8 550 ; dépôt 100 × 0,2 × 10 = 200 et × 20 = 400 ; 8 550 − 600 − 8 100 = −150
 assert(arbre.rapporte == -150, "rapporte : " .. tostring(arbre.rapporte))
 -- Ce que l'arbre prend au courrier se serait vendu, comme le reste du stock (#44) : le même « rapporte » que pris aux sacs.
-local recettesFer, parSacs = AzerothCommuneDB.recipes, ns.projetArbre(fer, { bags = true, unlearned = true }).rapporte
+local recettesFer = { [3307] = { name = "Fonte du fer", output = 3575, reagents = { { id = 2772, qty = 1 } } } }
+local parSacs = ns.projetArbre(fer, { bags = true, unlearned = true }).rapporte
 donnees({ hv = market, recettes = recettesFer, courrier = { [2772] = 15, [3575] = 4 }, banque = { [2772] = 5 } })
 local parCourrier = ns.projetArbre(fer, { bags = true, unlearned = true }).rapporte
 assert(parSacs and parSacs ~= arbre.rapporte and parCourrier == parSacs, "valeur à l'HV : le courrier pris compte comme les sacs : " .. tostring(parCourrier) .. " / " .. tostring(parSacs))
@@ -136,7 +130,7 @@ assert(inc.incomplete and inc.valeur == 300 and inc.rapporte == nil, "coût inco
 -- Un objet du projet sans prix à l'HV : ni valeur, ni rapporté (rien de faux).
 local sans = ns.projetArbre(ns.nouveauProjet({ lines = { { id = 3575, qty = 1 }, { id = 2772, qty = 1 } } }), TOUT)
 assert(sans.valeur == nil and sans.rapporte == nil, "un objet sans prix : rien")
-C_Item.GetItemInfo, AzerothCommuneDB.deposit = getItemInfo, nil
+C_Item.GetItemInfo = getItemInfo
 donnees({ hv = market, recettes = { [3307] = { name = "Fonte du fer", output = 3575, reagents = { { id = 2772, qty = 1 } } } },
   sacs = { [2772] = 15, [3575] = 4 }, banque = { [2772] = 5 } })
 print("Composants : valeur à l'HV et ce que ça rapporte OK")
@@ -162,19 +156,19 @@ do
   assert(r.need == 0 and r.have[1] == 0 and r.have[3] == 10, "à la banque : où le trouver")
   assert(not ns.toutReuni(pa, OPT), "à la banque : pas réuni")
   -- Au courrier (CONTEXT.md) : une réserve comme la banque, entre les sacs et la banque ; rien à acheter, mais pas réuni.
-  for _, parLien in ipairs({ false, true }) do
-    donnees({ hv = market, recettes = {}, courrier = { [3575] = 10 }, courrierParLien = parLien })
-    r = besoin(ns.besoinsArbre(pa, OPT), 3575)
-    assert(r.need == 0 and r.have[1] == 0 and r.have[2] == 10 and r.have[3] == 0, "au courrier : où le trouver (lien : " .. tostring(parLien) .. ")")
-    assert(not ns.toutReuni(pa, OPT), "au courrier : pas réuni")
-  end
+  donnees({ hv = market, recettes = {}, courrier = { [3575] = 10 } })
+  r = besoin(ns.besoinsArbre(pa, OPT), 3575)
+  assert(r.need == 0 and r.have[1] == 0 and r.have[2] == 10 and r.have[3] == 0, "au courrier : où le trouver")
+  assert(not ns.toutReuni(pa, OPT), "au courrier : pas réuni")
   -- Mon courrier suit « Déduire mes sacs » ; « Déduire ma banque » ne le touche pas ; les Besoins le comptent toujours.
   donnees({ hv = market, recettes = {}, courrier = { [3575] = 10 } })
   assert(ns.projetArbre(pa, { bags = true }).roots[1].have[2] == 10, "déduire mes sacs : le courrier est déduit")
   assert(ns.projetArbre(pa, { bank = true }).roots[1].need == 10, "déduire ma banque : le courrier n'est pas touché")
   assert(besoin(ns.besoinsArbre(pa, { bank = false }), 3575).have[2] == 10, "les Besoins comptent le courrier, options décochées")
   -- Le courrier d'un reroll compte dans « autres persos ».
-  donnees({ hv = market, recettes = {}, persos = { ALT_COURRIER = { mail = { { items = { { id = 3575, count = 7 } } } } } } })
+  local ALT_COURRIER = "Player-6942-0000C0C0"
+  donnees({ hv = market, recettes = {}, personnages = { [ALT_COURRIER] = { nom = "Alt Courrier" } },
+    inventaires = { [ALT_COURRIER] = { [3575] = { courrier = 7 } } } })
   r = besoin(ns.besoinsArbre(pa, OPT), 3575)
   assert(r.have[2] == 0 and r.have[4] == 7 and r.need == 3, "courrier d'un autre perso : autres persos")
   -- Retiré de la boîte : le socle relit le courrier (MAIL_INBOX_UPDATE), l'objet est dans les sacs, compté une fois.
@@ -201,8 +195,8 @@ print("Composants : Besoins d'un projet seul, réuni = dans les sacs OK")
 -- La Récolte (CONTEXT.md, #18) et la liste d'achats d'Auctionator « Besoins (Composants) » : les lignes qui manquent
 -- encore, sauf la Récolte et ce qu'un marchand vend ; repasser sur « Achat » ne demande que ce qui manque encore.
 do
-  donnees({ hv = market, recettes = {}, sacs = { [3575] = 3 } })
-  AzerothCommuneDB.vendors = {}
+  local BARRE = { [3575] = { nom = "Barre de fer" } } -- son nom : la recherche exacte d'Auctionator
+  donnees({ hv = market, recettes = {}, sacs = { [3575] = 3 }, objets = BARRE })
   local p = ns.nouveauProjet({ name = "Récolte", lines = { { id = 3575, qty = 10 } } })
   ns.ouvrirProjet(p.id) -- la liste d'Auctionator suit les Besoins du projet affiché
   local function achats() return ns.achatsHV((ns.orderNeeds(ns.besoinsArbre(p)))) end
@@ -211,7 +205,7 @@ do
   assert(not ns.estRecolte(3575))
   ns.basculerRecolte(3575)
   assert(ns.estRecolte(3575) and ComposantsDB.recolte[3575] == true and #achats() == 0, "Récolte : hors de la liste")
-  donnees({ hv = market, recettes = {}, sacs = { [3575] = 6 } }) -- on en a récolté 3, on en a marre
+  donnees({ hv = market, recettes = {}, sacs = { [3575] = 6 }, objets = BARRE }) -- on en a récolté 3, on en a marre
   ns.basculerRecolte(3575)
   a = achats()
   assert(not ns.estRecolte(3575) and ComposantsDB.recolte[3575] == nil, "retour à l'achat : plus rien de noté")
@@ -221,7 +215,6 @@ do
 
   -- Auctionator : la liste est remplacée à l'ouverture de l'HV, recherche exacte par le nom, quantité qui manque.
   assert(ns.pousserAuctionator() == nil, "sans Auctionator : rien")
-  AzerothCommuneItems.items[3575] = { name = "Barre de fer" }
   local listes = {}
   Auctionator = { API = { v1 = {
     ConvertToSearchString = function(caller, t)
@@ -268,12 +261,12 @@ do
   ns.besoinsChanges()
   local avant = ecritures
   assert(listes["Besoins (Composants)"][1]:find(";6$"), "avant l'achat : 6 à acheter")
-  assert(#acns.rappelsAchat >= 1, "Composants souscrit à QuandAchatHV")
+  assert(#rappelsAchat >= 1, "Composants souscrit à QuandAchatHV")
   local courrier = {}
   local function achat(id, n)
     courrier[id] = (courrier[id] or 0) + n
-    donnees({ hv = market, recettes = {}, sacs = { [3575] = 6 }, courrier = courrier }) -- le courrier a pris l'achat
-    for _, fn in ipairs(acns.rappelsAchat) do fn(id, n, 100 * n, MOI) end
+    donnees({ hv = market, recettes = {}, sacs = { [3575] = 6 }, courrier = courrier, objets = BARRE }) -- le courrier a pris l'achat
+    for _, fn in ipairs(rappelsAchat) do fn(id, n, 100 * n, MOI) end
   end
   achat(3575, 2)
   assert(ecritures == avant + 1 and listes["Besoins (Composants)"][1]:find(";4$"), "achat de 2 : la quantité baisse")
@@ -287,7 +280,7 @@ do
   assert(ecritures == avant + 2 and #listes["Besoins (Composants)"] == 0, "ligne couverte : elle sort de la liste")
   ns.ouvrirProjet(autre.id); ns.supprimerProjet()
   AuctionHouseFrame = nil
-  Auctionator, AzerothCommuneItems.items[3575], ComposantsDB.recolte = nil, nil, nil
+  Auctionator, ComposantsDB.recolte = nil, nil
 end
 print("Composants : Récolte et liste d'achats d'Auctionator OK")
 
@@ -297,9 +290,8 @@ print("Composants : Récolte et liste d'achats d'Auctionator OK")
 do
   local fonte = { [3307] = { name = "Fonte du fer", output = 3575, profession = "Minage", reagents = { { id = 2772, qty = 1 } } } }
   local function poser(d)
-    d.hv, d.recettes = market, fonte
+    d.hv, d.recettes, d.metiers = market, fonte, { [MOI] = { Minage = { rang = 75, connues = ens({ 3307 }) } } }
     donnees(d)
-    AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 75, known = { [3307] = true } } }
   end
   local vus = {}
   Composants.QuandChange(function(q, quoi) if quoi == "phase" then vus[#vus + 1] = ns.phase(q) end end)
@@ -336,7 +328,7 @@ do
   lance(); Composants.Tenir(p, nil); assert(ns.phase(p) == "reunir", "lâché sans changer ses lignes : la phase reste")
   Composants.Supprimer(p.id)
   -- Le Brouillon lancé : un vrai projet en Réunir, nommé d'après sa première ligne ; un Brouillon vide le remplace.
-  AzerothCommuneItems.items[3575] = { name = "Barre de fer" }
+  poser({ objets = { [3575] = { nom = "Barre de fer" } } })
   local b = ns.brouillon()
   ns.viderBrouillon()
   assert(ns.lancer(b) == nil, "Brouillon vide : rien à lancer")
@@ -347,25 +339,25 @@ do
   assert(#q.lines == 2 and #b.lines == 0 and ns.phase(b) == "preparer" and ns.projetCourant() == q, "le Brouillon vidé, le projet affiché")
   assert(ns.allerPhase(b, "reunir") == nil, "le fil sur un Brouillon vide : rien")
   Composants.Supprimer(q.id)
-  AzerothCommuneItems.items[3575] = nil
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 end
 print("Composants : phases, Lancer, le fil, Réunir → Fabriquer tout seul, Fini gardé OK")
 
 -- Recettes équivalentes (#46) : vrai-argent par le minage (10098) ou par la transmutation (11480), sans prix. Le choix ne
 -- dépend pas de l'ordre de la base des recettes : personne ne les connaît → le plus petit identifiant ; un perso connaît la
 -- transmutation → elle.
-local function vraiArgent(ordre, persos)
+local function vraiArgent(ordre, al) -- al : Al connaît la transmutation
   local r = { [10098] = { name = "Fonte du vrai-argent", output = 6037, profession = "Minage", reagents = { { id = 7911, qty = 1 } } },
     [11480] = { name = "Transmutation de mithril en vrai-argent", output = 6037, profession = "Alchimie", reagents = { { id = 3860, qty = 1 } } } }
   local recettes = {}
   for _, k in ipairs(ordre) do recettes[k] = r[k] end
-  donnees({ hv = {}, recettes = recettes, persos = persos })
+  local AL = "Player-6942-00000A1C"
+  donnees({ hv = {}, recettes = recettes, personnages = al and { [AL] = { nom = "Al Dupont" } },
+    metiers = al and { [AL] = { Alchimie = { rang = 225, connues = ens({ 11480 }) } } } })
   return ns.projetArbre(ns.nouveauProjet({ lines = { { id = 6037, qty = 2 } } }), TOUT).caseDe.T1.recipeKey
 end
 for _, ordre in ipairs({ { 10098, 11480 }, { 11480, 10098 } }) do
   assert(vraiArgent(ordre) == 10098, "personne ne connaît : le plus petit identifiant")
-  assert(vraiArgent(ordre, { ["Player-6942-00000A1C"] = { nom = "Al Dupont", recipes = { Alchimie = { rank = 225, known = { [11480] = "easy" } } } } }) == 11480,
+  assert(vraiArgent(ordre, true) == 11480,
     "la recette connue d'un perso d'abord")
 end
 -- Boucles de transmutation : Terre ↔ Vie, Eau ↔ Non-mort, et le tour Air → Feu → Terre → Eau → Air. Chaque recette
@@ -373,13 +365,15 @@ end
 -- s'achètent. Une recette hors boucle reste prise (Terre à partir d'un cristal, qu'aucune essence ne fabrique).
 local ESS = { terre = 7076, vie = 12803, eau = 7080, nonmort = 12808, air = 7082, feu = 7078 }
 local function transmu(de, en) return { name = "Transmutation", output = ESS[en], profession = "Alchimie", reagents = { { id = ESS[de], qty = 1 } } } end
-donnees({ hv = {}, recettes = { [17559] = transmu("air", "feu"), [17560] = transmu("feu", "terre"), [17561] = transmu("terre", "eau"),
+local transmus = { [17559] = transmu("air", "feu"), [17560] = transmu("feu", "terre"), [17561] = transmu("terre", "eau"),
   [17562] = transmu("eau", "air"), [17563] = transmu("nonmort", "eau"), [17564] = transmu("eau", "nonmort"),
-  [17565] = transmu("vie", "terre"), [17566] = transmu("terre", "vie") } })
+  [17565] = transmu("vie", "terre"), [17566] = transmu("terre", "vie") }
+donnees({ hv = {}, recettes = transmus })
 local essences = ns.projetArbre(ns.nouveauProjet({ lines = { { id = ESS.terre, qty = 10 }, { id = ESS.eau, qty = 10 } } }), TOUT)
 for _, n in ipairs(essences.cases) do assert(n.made == 0, "boucle de transmutation : " .. n.id .. " fabriquée") end
 assert(essences.caseDe.T1.need == 10 and essences.caseDe.T2.need == 10, "les essences s'achètent")
-AzerothCommuneDB.recipes[20000] = { name = "Cristal en terre", output = ESS.terre, profession = "Alchimie", reagents = { { id = 7909, qty = 1 } } }
+transmus[20000] = { name = "Cristal en terre", output = ESS.terre, profession = "Alchimie", reagents = { { id = 7909, qty = 1 } } }
+donnees({ hv = {}, recettes = transmus })
 essences = ns.projetArbre(ns.nouveauProjet({ lines = { { id = ESS.terre, qty = 10 } } }), TOUT)
 assert(essences.caseDe.T1.recipeKey == 20000 and essences.caseDe.I7909.need == 10, "hors boucle : décomposée")
 local forcee = ns.nouveauProjet({ lines = { { id = ESS.vie, qty = 10 } } })
@@ -393,12 +387,16 @@ local mk = { [2770] = { tiers = { { price = 10, qty = 999 } } }, [2771] = { tier
   [5500] = { tiers = { { price = 500, qty = 999 } } }, [2841] = { tiers = { { price = 100, qty = 999 } } },
   [5541] = { tiers = { { price = 99999, qty = 9 } } }, [2870] = { tiers = { { price = 99999, qty = 9 } } } }
 local bronzeR = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2770, qty = 1 }, { id = 2771, qty = 1 } } }
-donnees({ hv = mk, recettes = {
-  [1] = { name = "Marteau", output = 5541, profession = "Forge", level = 100, reagents = { { id = 2841, qty = 10 }, { id = 5500, qty = 1 } } },
-  [2] = { name = "Cuirasse", output = 2870, profession = "Forge", reagents = { { id = 2841, qty = 20 }, { id = 5500, qty = 2 } } },
-  [3] = bronzeR },
-  persos = { ["Player-6942-00000BE1"] = { nom = "Bel Dupont", recipes = { Forge = { rank = 164, known = { [1] = "easy" } } } },
-    ["Player-6942-00000A17"] = { nom = "Alt Dupont", recipes = { Minage = { rank = 90, known = {} } } } } })
+local function blocsDonnees() -- (de nouveau après chaque changement des prix ou de la fonte : le socle en garde une copie)
+  donnees({ hv = mk, recettes = {
+    [1] = { name = "Marteau", output = 5541, profession = "Forge", level = 100, reagents = { { id = 2841, qty = 10 }, { id = 5500, qty = 1 } } },
+    [2] = { name = "Cuirasse", output = 2870, profession = "Forge", reagents = { { id = 2841, qty = 20 }, { id = 5500, qty = 2 } } },
+    [3] = bronzeR },
+    personnages = { ["Player-6942-00000BE1"] = { nom = "Bel Dupont" }, ["Player-6942-00000A17"] = { nom = "Alt Dupont" } },
+    metiers = { ["Player-6942-00000BE1"] = { Forge = { rang = 164, connues = ens({ 1 }) } },
+      ["Player-6942-00000A17"] = { Minage = { rang = 90, connues = {} } } } })
+end
+blocsDonnees()
 local function both(choix) -- un projet « marteau + cuirasse », avec ses choix de case
   local p = ns.nouveauProjet({ lines = { { id = 5541, qty = 1 }, { id = 2870, qty = 1 } } })
   for id, c in pairs(choix or {}) do ns.projetChoix(p, id, c) end
@@ -413,6 +411,7 @@ local bought = both({ [2841] = "acheter" })
 assert(bought.caseDe.I2841.need == 30 and bought.caseDe.I2841.made == 0 and not bought.caseDe.I2770, "bronze acheté")
 assert(bought.caseDe.I2841.craftable and bought.caseDe.I2841.choix == "acheter", "le « + » reste proposé, le choix se voit")
 mk[2841].tiers[1].price = 1
+blocsDonnees()
 assert(both().caseDe.I2841.made == 0, "bronze à 1 pc : acheté d'office")
 assert(both({ [2841] = "fabriquer" }).caseDe.I2841.made == 30, "décomposé à la main")
 -- Blocs : marteau et cuirasse = Forge (Bel en connaît 1 sur 2), bronze = Minage (Alt, 0 sur 1).
@@ -435,9 +434,11 @@ local o = res.livraisons[1]
 assert(#res.livraisons == 1 and o.maker == "Minage" and o.client == "Forge" and o.player == "Alt Dupont", "une livraison Minage -> Forge")
 assert(#o.lines == 1 and o.lines[1] == 2841 and o.qty[2841] == 30 and #o.edges == 2, "30 barres de bronze, deux liens regroupés")
 bronzeR.profession = "Couture"
+blocsDonnees()
 res = both({ [2841] = "fabriquer" })
 assert(res.caseDe.I2841.who == false and res.blocs[2].key == "Couture", "personne ne fait la couture : son bloc vient après")
 bronzeR.profession = "Minage"
+blocsDonnees()
 print("Composants : blocs d'un projet OK")
 
 -- Identité stable (Handshake#37, parti avec les projets) : un projet garde la sienne quand on supprime ou réordonne les autres ; son rang, lui,
@@ -472,6 +473,7 @@ print("Composants : projet tenu OK")
 
 -- Dessin (Fenetre.lua) : étages, relais, bandes, titres des blocs.
 mk[2841].tiers[1].price = 100
+blocsDonnees()
 local g = ns.dessinArbre(both())
 bronze, pearl, copper = g.byKey.I2841, g.byKey.I5500, g.byKey.I2770
 assert(g.cols == 3 and bronze.col == 1 and pearl.col == 1 and copper.col == 2, "étages : bronze et perle en 1, minerai en 2")
@@ -513,6 +515,7 @@ do
   end
   assert(gr.byKey.I2770.band == "Minage", "minerai sous le bronze : dans la bande du minage")
   bronzeR.profession = "Couture"
+  blocsDonnees()
   gr = ns.dessinArbre(both({ [2841] = "fabriquer" }))
   assert(gr.groupOf.Couture.label == "Étape 1 · Couture · personne de ta liste · temps inconnu", gr.groupOf.Couture.label)
   for _, n in ipairs(gr.nodes) do -- rien ne se chevauche, bande sans artisan comprise
@@ -521,6 +524,7 @@ do
     end
   end
   bronzeR.profession = "Minage"
+  blocsDonnees()
   -- L'emplacement du bloc (API.lua) : un bloc confié se réduit à une seule case. La forge (marteau, cuirasse) : la case du
   -- marteau la représente, la cuirasse s'y fond ; le bronze qui y entre (un autre bloc) et la perle (achetée, de sa part)
   -- restent liés à elle, un lien par paire, sans quantité quand deux liens s'y fondent.
@@ -621,7 +625,6 @@ do
   Composants.Supprimer(p.id)
 end
 print("Composants : l'emplacement des Besoins (part confiée, aDonner, clos ; lancer, fini) OK")
-commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 
 -- Suggestions : la barre de recherche du socle (AzerothCommune#60), plus de copie ni d'index d'objets à Composants.
 local fen = io.open("Composants/Fenetre.lua"):read("*a")
@@ -632,8 +635,8 @@ print("Composants : suggestions OK")
 
 
 local function link(id, name) return ("|cff1eff00|Hitem:%d::::::::31:::::::::|h[%s]|h|r"):format(id, name) end
-AzerothCommuneItems.items = { [7963] = { name = "Claymore en mithril", link = link(7963, "Claymore en mithril") },
-  [3858] = { name = "Minerai de mithril" }, [7989] = { name = "Plans : Claymore en mithril" } }
+donnees({ objets = { [7963] = { nom = "Claymore en mithril", lien = link(7963, "Claymore en mithril") },
+  [3858] = { nom = "Minerai de mithril" }, [7989] = { nom = "Plans : Claymore en mithril" } } })
 -- Besoins : composants pas fabriqués avec ce qu'on a ; recette pas apprise -> l'objet « Plans : … ».
 local res = { cases = {
   { id = 7963, kind = "target", qty = 1, made = 1, need = 0, have = { 0, 0, 0, 0 }, unknown = true, recipe = { name = "Claymore en mithril" } },
@@ -654,100 +657,78 @@ print("Composants : besoins OK")
 
 aucunReleve("après les calculs")
 
--- Les recettes connues de tous les persos de la base, par le socle.
+-- Les recettes connues de tous mes persos, par le socle (Personnages, Metiers) : les artisans.
 local ALT, SANS = "Player-6942-00000A17", "Player-6942-00005A25"
-AzerothCommuneDB.chars = { [ALT] = { nom = "Alt Dupont", recipes = { Forge = { rank = 50, max = 75, known = { [9] = "easy" } } },
-  professions = { { name = "Couture", rank = 120 } }, bags = { b = { items = { { id = 2840, count = 4 } } } } }, [SANS] = {} }
-assert(ns.knownRecipes()[ALT].Forge.known[9] and not ns.knownRecipes()[SANS], "recettes connues de la base, par GUID")
-local alt
-for _, e in ipairs(ns.crafters()) do if e.key == ALT then alt = e end end
-assert(alt and alt.name == "Alt Dupont" and alt.ranks.Forge == 50 and alt.known[9], "artisan lu dans la base, prénom tiré de sa fiche")
-assert(alt.ranks.Couture == 120, "métiers des persos (fiche de la base), par le socle")
+donnees({ recettes = { [1] = { name = "Fonte du bronze", output = 2841, reagents = { { id = 2840, qty = 1 } } } },
+  hv = { [2840] = { tiers = { { price = 50, qty = 99 } } } }, scan = "hier",
+  personnages = { [ALT] = { nom = "Alt Dupont" }, [SANS] = { nom = "Sans Dupont" } },
+  metiers = { [ALT] = { Forge = { rang = 50, max = 75, connues = ens({ 9 }) }, Couture = { rang = 120 } } },
+  inventaires = { [ALT] = { [2840] = { sacs = 4 } } } })
+local alt, sans
+for _, e in ipairs(ns.crafters()) do if e.key == ALT then alt = e elseif e.key == SANS then sans = e end end
+assert(alt and alt.name == "Alt Dupont" and alt.ranks.Forge == 50 and alt.known[9], "artisan lu par le socle, son nom de sa fiche")
+assert(alt.ranks.Couture == 120 and not sans, "métiers des persos par le socle ; sans métier relevé, pas d'artisan")
 -- Mes autres persos (option « mes autres persos ») : leurs sacs, par le socle.
-AzerothCommuneDB.recipes = { [1] = { name = "Fonte du bronze", output = 2841, reagents = { { id = 2840, qty = 1 } } } }
-AzerothCommuneMarket = { ["6942-Alliance"] = { scanned = "hier", items = { [2840] = { tiers = { { price = 50, qty = 99 } } } } } }
 local bronze = ns.nouveauProjet({ lines = { { id = 2841, qty = 6 } } })
 local arbreAlts = ns.projetArbre(bronze, { alts = true, unlearned = true })
 assert(arbreAlts.caseDe.I2840.have[4] == 4 and arbreAlts.caseDe.I2840.need == 2, "sacs d'un autre perso déduits")
 assert(ns.texteHV() == "HV du hier", "la date du scan du socle")
-AzerothCommuneDB.chars = {}
 aucunReleve("recettes connues")
 print("Composants : recettes connues des persos de la base OK")
 
--- Les données relevées, toutes par le socle : catalogue des objets pas encore relevé (noms demandés au serveur), sacs et
--- banque du perso connecté, l'HV d'un fournisseur ; jamais rien de relevé dans ComposantsDB.
-AzerothCommuneDB.recipes, AzerothCommuneItems.items, AzerothCommuneMarket = {}, {}, {}
-assert(not ns.recipes()[5] and not next(ns.knownRecipes()), "rien de relevé")
--- Minage relevé par le socle (fenêtre de métier) ; le catalogue des objets, lui, pas encore.
-local GMOI = UnitGUID("player")
-AzerothCommuneDB.recipes = {
+-- Les données relevées, toutes par le socle : noms d'objets (TrouverObjet), sacs et banque du perso connecté, l'HV d'un
+-- fournisseur ; jamais rien de relevé dans ComposantsDB. Les noms qui lui manquent, le socle les demande au serveur.
+AC.remplir({})
+assert(not ns.recipes()[5] and not next(ns.crafters()), "rien de relevé")
+-- Minage relevé par le socle (fenêtre de métier).
+local CUIVRE = {
   [5] = { name = "Fonte du cuivre", profession = "Minage", output = 2840, reagents = { { id = 2770, qty = 1 } } },
   [6] = { name = "Fonte du bronze", profession = "Minage", output = 2841, reagents = { { id = 2840, qty = 1 } } } }
-AzerothCommuneDB.chars = { [GMOI] = { recipes = { Minage = { rank = 75, max = 150, known = { [5] = "medium" } } } } }
--- Les noms des produits et composants des recettes relevées sont demandés au serveur ; arrivés, gardés en mémoire.
-local demandes = {}
-C_Item.RequestLoadItemDataByID = function(id) demandes[id] = true end
-ns.recipes()
-assert(demandes[2840] and demandes[2770] and demandes[2841], "noms des produits et composants demandés au serveur")
-C_Item.RequestLoadItemDataByID = nil
-C_Item.GetItemInfo = function(id) if id == 2840 then return "Barre de cuivre", "|Hitem:2840|h[Barre de cuivre]|h" end end
-ns.rememberItem(2840)
-C_Item.GetItemInfo = noop
-assert(ns.recipes()[5] and ns.findItem("barre de cuivre") == 2840 and ns.findItem("Fonte du cuivre") == 2840, "noms en mémoire")
-assert(ns.knownRecipes()[GMOI].Minage.known[5] and not ns.knownRecipes()[GMOI].Minage.known[6], "recettes connues du perso")
+local MINAGE = { [MOI] = { Minage = { rang = 75, max = 150, connues = ens({ 5 }) } } }
+donnees({ recettes = CUIVRE, metiers = MINAGE, objets = { [2840] = { nom = "Barre de cuivre" } } })
+assert(ns.recipes()[5] and ns.findItem("barre de cuivre") == 2840 and ns.findItem("Fonte du cuivre") == 2840, "un objet par son nom, ou celui de sa recette")
 local moi = ns.crafters()[1]
-assert(moi.key == GMOI and moi.ranks.Minage == 75 and moi.known[5], "artisan : mon perso, même sans sacs relevés")
--- Sacs (lus à l'instant, par le socle) et banque (dernier passage, dans la base) du perso connecté, déduits du calcul.
-Enum = Enum or {}
-Enum.BagIndex = { Backpack = 0, Bank = -1 }
-local slots = { [0] = { { itemID = 2770, stackCount = 2, hyperlink = "|Hitem:2770|h" } }, [-1] = {} }
-C_Container = { GetContainerNumSlots = function(b) return #slots[b] end, GetContainerItemInfo = function(b, i) return slots[b][i] end }
-AzerothCommuneDB.chars[GMOI].bank = { Bank = { items = { { id = 2770, count = 3 } } } }
+assert(moi.key == MOI and moi.ranks.Minage == 75 and moi.known[5] and not moi.known[6], "artisan : mon perso et ses recettes connues")
+-- Sacs (lus à l'instant, par le socle) et banque (dernier passage) du perso connecté, déduits du calcul.
+donnees({ recettes = CUIVRE, metiers = MINAGE, sacs = { [2770] = 2 }, banque = { [2770] = 3 } })
 local cuivre = ns.nouveauProjet({ lines = { { id = 2840, qty = 10 } } })
 local arbreSeul = ns.projetArbre(cuivre, { bags = true, bank = true, alts = true })
 local minerai = arbreSeul.caseDe.I2770
 assert(minerai.have[1] == 2 and minerai.have[3] == 3 and minerai.have[4] == 0 and minerai.need == 5, "sacs et banque du perso, pas d'autres persos")
 -- HV : ni scan du socle ni fournisseur, rien à acheter ; la fenêtre dit comment l'avoir.
-assert(minerai.unpriced and ns.market() == nil, "pas de prix de l'HV")
+assert(minerai.unpriced and commune.Cours(2770) == nil, "pas de prix de l'HV")
 assert(ns.texteHV() == "HV jamais scanné : ouvre l'hôtel des ventes", "HV : " .. ns.texteHV())
 -- Avec Auctionator (fournisseur) : ses prix du jour, sans paliers.
-time = os.time
 Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return id == 2770 and 30 or nil end,
   GetAuctionAgeByItemID = function() return 0 end } } }
+donnees({ recettes = CUIVRE, metiers = MINAGE, sacs = { [2770] = 2 }, banque = { [2770] = 3 } })
 arbreSeul = ns.projetArbre(cuivre, { bags = true, bank = true })
 assert(arbreSeul.caseDe.I2770.cost == 5 * 30 and ns.texteHV() == "prix de l'HV : Auctionator", "prix d'Auctionator")
 Auctionator = nil
 aucunReleve("catalogue pas encore relevé, fournisseur")
--- Base des recettes du socle (AzerothCommune#48) : Composants y souscrit et la lit par Lire. La réserve
--- Classic est celle du socle (privée : acns.recettesReserve), ajoutée pour les objets sans recette vue, jamais par-dessus
--- une recette vue du même objet.
-assert(AzerothCommuneDB.souscriptions["base des recettes"], "Composants souscrit à la base des recettes")
-acns.recettesReserve = { [9001] = { 2840, 1, 1, "Minage", "Barre de cuivre (Classic)", { 2770, 2 }, 1 },
-  [9002] = { 4255, 1, 1, "Travail du cuir", "Armure verte en cuir", { 4234, 9 }, 175 },
-  [5] = { 2840, 1, 1, "Minage", "Fonte du cuivre", { 2770, 1 }, 25 } }
-local merged = ns.recipes()
-assert(merged[5] and not merged[9001], "barre de cuivre déjà vue : la recette Classic ne la double pas")
-assert(merged[9002] and merged[9002].output == 4255 and merged[9002].reagents[1].qty == 9, "armure verte en cuir : recette Classic")
--- Compétence requise affichée dans les blocs : celle de la réserve, aussi pour une recette vue pas apprise (5).
+-- Compétence requise affichée dans les blocs : le level de la base des recettes (de sa réserve), aussi pour une recette vue
+-- pas apprise (5).
+CUIVRE[5].level = 25
+CUIVRE[9002] = { name = "Armure verte en cuir", profession = "Travail du cuir", output = 4255, level = 175, reagents = { { id = 4234, qty = 9 } } }
+donnees({ recettes = CUIVRE, metiers = MINAGE })
 local verte = ns.projetArbre(ns.nouveauProjet({ lines = { { id = 4255, qty = 1 }, { id = 2840, qty = 1 } } }),
   { unlearned = true, force = { [4255] = "fabriquer", [2840] = "fabriquer" } })
 local niveaux = {}
 for _, g in ipairs(verte.blocs) do for _, r in ipairs(g.recipes) do niveaux[r.key] = r.level end end
 assert(niveaux[9002] == 175 and niveaux[5] == 25, "compétence requise de la réserve : " .. tostring(niveaux[9002]) .. ", " .. tostring(niveaux[5]))
-acns.recettesReserve = nil
 local demo = ns.demoProjet("hasard")
 assert(demo.name == "Essai : au hasard" and #demo.lines == 1 and demo.lines[1].id == 2841, "essai : le bronze (son cuivre se fabrique)")
 assert(#ns.demoProjet().lines == 3 and ns.demoProjet("ceinture").lines[1].id == 10721, "essais choisis : le set, les ceintures")
 aucunReleve("relevés par le socle")
-print("Composants : noms demandés, sacs et banque, fournisseur de l'HV, réserve des recettes OK")
+print("Composants : noms par le socle, sacs et banque, fournisseur de l'HV, compétence requise OK")
 
 -- Choix de case par projet (CONTEXT.md) : deux projets aux mêmes lignes ; le choix de l'un ne change ni l'arbre ni les
 -- blocs de l'autre.
-AzerothCommuneMarket = { ["6942-Alliance"] = { scanned = "hier", items = { [2770] = { tiers = { { price = 10, qty = 999 } } },
-  [2771] = { tiers = { { price = 10, qty = 999 } } }, [2841] = { tiers = { { price = 100, qty = 999 } } }, [5541] = { tiers = { { price = 99999, qty = 9 } } } } } }
-AzerothCommuneDB.recipes = {
-  [1] = { name = "Marteau", output = 5541, profession = "Forge", reagents = { { id = 2841, qty = 10 } } },
-  [3] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2770, qty = 1 }, { id = 2771, qty = 1 } } } }
+donnees({ scan = "hier", hv = { [2770] = { tiers = { { price = 10, qty = 999 } } }, [2771] = { tiers = { { price = 10, qty = 999 } } },
+  [2841] = { tiers = { { price = 100, qty = 999 } } }, [5541] = { tiers = { { price = 99999, qty = 9 } } } },
+  recettes = {
+    [1] = { name = "Marteau", output = 5541, profession = "Forge", reagents = { { id = 2841, qty = 10 } } },
+    [3] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2770, qty = 1 }, { id = 2771, qty = 1 } } } } })
 do
   local pa = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 } } })
   local pb = Composants.NouveauProjet({ lines = { { id = 5541, qty = 1 } } })
@@ -868,7 +849,7 @@ do
       [2657] = { name = "Fonte du cuivre", output = 2840, profession = "Minage", reagents = { { id = 2770, qty = 1 } } },
       [7420] = { name = "Enchanter le plastron - Vie mineure", profession = "Enchantement", reagents = { { id = 10940, qty = 1 } } } },
     sacs = { [2841] = 50, [10940] = 1 },
-    persos = { [ALT] = { nom = "Alt Dupont", bags = { b = { items = { { id = 10940, count = 1 } } } } } } })
+    personnages = { [ALT] = { nom = "Alt Dupont" } }, inventaires = { [ALT] = { [10940] = { sacs = 1 } } } })
   local p = Composants.NouveauProjet({ name = "Tranche" })
   Composants.Tenir(p, "tenu par Maîtrise", { { recette = 2659, fois = 5 }, { recette = 7420, fois = 3 } })
   -- La barre de bronze : 1 pc à l'HV, 50 en sac, fabriquée quand même, avec cette recette, 5 fois (2 barres par fonte).
@@ -937,7 +918,6 @@ do
   ns.projetPhase(p, "fabriquer"); ns.compterFabrication(2659); ns.compterFabrication(7420)
   assert(Composants.Quantite(p, 1, 6) and p.faites[2659] == nil and p.faites[7420] == 1, "Quantite : les faites de cette ligne oubliées")
   assert(Composants.Retirer(p, 2) and p.faites == nil, "Retirer : celles de la ligne retirée")
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 end
 print("Composants : lignes fabrication d'un projet tenu OK")
 
@@ -982,7 +962,6 @@ do
   for _, n in ipairs(gr.groupOf.Minage.cards) do dedans = dedans or n == t1 end
   assert(t1.band == "Minage" and dedans, "finie : dans son étape (le rectangle du Minage), pas détachée")
   Composants.Supprimer(p.id)
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 end
 print("Composants : temps de fabrication OK")
 
@@ -994,16 +973,16 @@ do
   local function nom(id) return (ns.itemLabel(id):gsub("%[(.-)%]", "%1")) end
   local DORY, FLUX = 99100, 2880
   local sacs
-  local function poser(s)
+  local function poser(s, patron) -- patron : celui de la fonte du bronze, pas apprise
     sacs = s
     donnees({ hv = { [DORY] = prix(100000), [2841] = prix(1000), [3576] = prix(500), [2771] = prix(10), [2840] = prix(300), [FLUX] = prix(10) },
       recettes = {
         [99101] = { name = "Dory en bronze", output = DORY, profession = "Forge", reagents = { { id = 2841, qty = 8 }, { id = FLUX, qty = 4 } } },
-        [2659] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2840, qty = 1 }, { id = 3576, qty = 1 } } },
+        [2659] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", patron = patron, reagents = { { id = 2840, qty = 1 }, { id = 3576, qty = 1 } } },
         [3304] = { name = "Fonte de l'étain", output = 3576, profession = "Minage", reagents = { { id = 2771, qty = 1 } } } },
-      sacs = s })
-    AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 75, known = { [3304] = true, [2659] = true } },
-      Forge = { rank = 100, known = { [99101] = true } } }
+      sacs = s,
+      metiers = { [MOI] = { Minage = { rang = 75, connues = patron and ens({ 3304 }) or ens({ 3304, 2659 }) },
+        Forge = { rang = 100, connues = ens({ 99101 }) } } } })
   end
   local faisable, requis = {}, {}
   C_TradeSkillUI = {
@@ -1068,17 +1047,15 @@ do
   -- La recette du bronze pas apprise, son patron dans les sacs : d'abord l'apprendre (le bouton utilise le patron) ;
   -- utilisé, il quitte les sacs et la fabrication revient.
   local PATRON = 99200
-  poser({ [2840] = 13, [3576] = 13, [PATRON] = 1 })
-  AzerothCommuneDB.chars[MOI].recipes.Minage.known[2659] = nil
+  poser({ [2840] = 13, [3576] = 13, [PATRON] = 1 }, PATRON)
   ns.db().options.unlearned = true
-  local rb = ns.recettes and ns.recettes() or (AzerothCommune:Lire("base des recettes"))
-  rb[2659].patron = PATRON
   f = ns.prochaineDuProjet(p, "Minage")
   assert(f and f.etat == "apprendre" and f.patron == PATRON and f.id == 2841, tostring(f and f.etat))
   assert(C(f) == "Apprendre : Fonte du bronze" and T(f) == "Apprendre Fonte du bronze avec " .. nom(PATRON), T(f))
   sacs[PATRON] = nil
   assert(ns.prochaineDuProjet(p, "Minage").etat ~= "apprendre", "patron utilisé : l'étape passe")
-  rb[2659].patron, ns.db().options.unlearned = nil, nil
+  ns.db().options.unlearned = nil
+  poser({ [2840] = 13, [3576] = 13 })
   -- Un projet vide : rien à fabriquer.
   f, fini = ns.prochaineDuProjet(Composants.NouveauProjet({ name = "Vide" }), nil)
   assert(f == nil and not fini and T(f, fini) == "Rien à fabriquer", T(f, fini))
@@ -1117,7 +1094,6 @@ do
   assert(A(e) == 1, "tout fait : pleine")
   GetTime, UnitCastingInfo = gt, nil
   C_TradeSkillUI, C_Item.GetItemCount = nil, function() return 0 end
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 end
 print("Composants : la prochaine fabrication du projet affiché, le bouton d'action OK")
 
@@ -1139,9 +1115,9 @@ do
         [2659] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2840, qty = 1 }, { id = 3576, qty = 1 } } },
         [2657] = { name = "Fonte du cuivre", output = 2840, profession = "Minage", reagents = { { id = 2770, qty = 1 } } },
         [3304] = { name = "Fonte de l'étain", output = 3576, profession = "Minage", reagents = { { id = 2771, qty = 1 } } } },
-      sacs = s })
-    AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 75, known = { [3307] = true, [2659] = true, [2657] = true, [3304] = true } },
-      Forge = { rank = 100, known = { [99301] = true, [8768] = true } } }
+      sacs = s,
+      metiers = { [MOI] = { Minage = { rang = 75, connues = ens({ 3307, 2659, 2657, 3304 }) },
+        Forge = { rang = 100, connues = ens({ 99301, 8768 }) } } } })
   end
   C_TradeSkillUI = {
     GetRecipeInfo = function() return { learned = true } end,
@@ -1160,7 +1136,6 @@ do
   f = ns.prochaineDuProjet(p, "Forge")
   assert(f.cle == 8768 and f.etat == "pret", "Forge ouverte : la boucle, " .. tostring(f.recette.name))
   C_TradeSkillUI, C_Item.GetItemCount = nil, function() return 0 end
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 end
 print("Composants : un métier à la fois OK")
 
@@ -1172,23 +1147,28 @@ do
   local DORY, FLUX, PATRON = 99100, 2880, 99200
   local BEL, ZOE = "Player-6942-00000BE1", "Player-6942-0000020E"
   local sacs
-  local function poser(emplacements, courrierBel, forge)
+  -- o.patron : celui des Dory, dans la base, recette que personne ne connaît ; o.zoe : 5 bronzes dans les sacs de Zoé ;
+  -- o.sansMetier : aucun métier relevé pour le personnage connecté.
+  local function poser(emplacements, courrierBel, forge, o)
+    o = o or {}
     sacs = {}
     for _, e in ipairs(emplacements) do sacs[e[1]] = (sacs[e[1]] or 0) + e[2] end
+    local chezBel = {}
+    for _, it in ipairs(courrierBel or {}) do chezBel[it.id] = { courrier = it.count } end
+    local forgerons = forge ~= false
     donnees({ hv = { [DORY] = prix(100000), [2841] = prix(1000), [3576] = prix(500), [2771] = prix(10), [FLUX] = prix(10) },
       recettes = {
-        [99101] = { name = "Dory en bronze", output = DORY, profession = "Forge", reagents = { { id = 2841, qty = 8 }, { id = FLUX, qty = 4 } } },
+        [99101] = { name = "Dory en bronze", output = DORY, profession = "Forge", patron = o.patron, reagents = { { id = 2841, qty = 8 }, { id = FLUX, qty = 4 } } },
         [3304] = { name = "Fonte de l'étain", output = 3576, profession = "Minage", reagents = { { id = 2771, qty = 1 } } } },
-      sacs = sacs,
-      persos = forge ~= false and {
-        [ZOE] = { nom = "Zoé Dupont", recipes = { Forge = { rank = 100, known = {} } } },
-        [BEL] = { nom = "Bélégar Dupont", recipes = { Forge = { rank = 150, known = { [99101] = "easy" } } },
-          mail = courrierBel and { { items = courrierBel } } or nil } } or nil })
-    AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 75, known = { [3304] = true } } }
-    C_Container = {
-      GetContainerNumSlots = function(sac) return sac == 0 and #emplacements or 0 end,
-      GetContainerItemInfo = function(_, e) return { itemID = emplacements[e][1], stackCount = emplacements[e][2] } end,
-    }
+      personnages = forgerons and { [ZOE] = { nom = "Zoé Dupont" }, [BEL] = { nom = "Bélégar Dupont" } } or nil,
+      metiers = { [MOI] = not o.sansMetier and { Minage = { rang = 75, connues = ens({ 3304 }) } } or nil,
+        [ZOE] = forgerons and { Forge = { rang = 100, connues = {} } } or nil,
+        [BEL] = forgerons and { Forge = { rang = 150, connues = o.patron and {} or ens({ 99101 }) } } or nil },
+      inventaires = { [BEL] = forgerons and chezBel or nil, [ZOE] = forgerons and o.zoe and { [2841] = { sacs = 5 } } or nil } })
+    -- Mes sacs par emplacement, lus à l'instant (le jeu) : après l'adapter, qui les poserait un objet par emplacement.
+    C_Container.GetContainerNumSlots = function(sac) return sac == 0 and #emplacements or 0 end
+    C_Container.GetContainerItemInfo = function(sac, e) return sac == 0 and emplacements[e] and { itemID = emplacements[e][1],
+      stackCount = emplacements[e][2], hyperlink = "|Hitem:" .. emplacements[e][1] .. "|h" } or nil end -- le lien : la sonde du socle
   end
   C_TradeSkillUI = { GetRecipeInfo = function() return { learned = true } end, GetCraftableCount = function() return 1 end,
     GetRecipeRequirements = function() return {} end }
@@ -1221,14 +1201,11 @@ do
   assert(f.etat == "lettre" and pieces(f.lettres[1]) == "2841×20/20 2841×12/20 2880×10/10", pieces(f.lettres[1]))
   -- Le patron d'une recette du projet, dans les sacs : joint, pas « Apprendre » (je n'ai pas la Forge), même si personne
   -- ne connaît encore la recette.
-  poser({ { 2841, 32 }, { FLUX, 16 }, { PATRON, 1 } })
-  AzerothCommuneDB.chars[BEL].recipes.Forge.known = {}
+  poser({ { 2841, 32 }, { FLUX, 16 }, { PATRON, 1 } }, nil, nil, { patron = PATRON })
   ns.db().options.unlearned = true
-  local rb = AzerothCommune:Lire("base des recettes")
-  rb[99101].patron = PATRON
   f = ns.prochaineDuProjet(p, nil)
   assert(f.etat == "lettre" and pieces(f.lettres[1]) == "2841×32/32 2880×16/16 99200×1/1", f.etat .. " " .. tostring(f.lettres and #f.lettres))
-  rb[99101].patron, ns.db().options.unlearned = nil, nil
+  ns.db().options.unlearned = nil
   -- Une lettre partie (20 bronzes au courrier de Bélégar, mis par le socle à l'envoi), il reste des pièces : la suivante.
   poser({ { 2841, 12 }, { FLUX, 16 } }, { { id = 2841, count = 20 } })
   f = ns.prochaineDuProjet(p, nil)
@@ -1255,15 +1232,14 @@ do
   poser({})
   f = ns.prochaineDuProjet(p, nil)
   assert(f.etat == "manque" and C(f):find("^Il manque "), C(f))
-  AzerothCommuneDB.chars[ZOE].bags = { b = { items = { { id = 2841, count = 5 } } } }
+  poser({}, nil, nil, { zoe = true })
   f = ns.prochaineDuProjet(p, nil)
   assert(f.etat == "manque" and not f.suivante, "un troisième personnage : " .. tostring(f.etat))
-  poser({ { 2841, 32 }, { FLUX, 16 } })
-  AzerothCommuneDB.chars[ZOE].bags = { b = { items = { { id = 2841, count = 5 } } } }
+  poser({ { 2841, 32 }, { FLUX, 16 } }, nil, nil, { zoe = true })
   f = ns.prochaineDuProjet(p, nil)
   assert(f.etat == "lettre" and not f.suivante and C(f, nil, true) == "Préparer la lettre pour Bélégar", "pas « Lettre suivante » : " .. C(f, nil, true))
   -- Aucun métier relevé pour le personnage connecté : rien n'est déduit, comme avant (« Ouvre Forge »), ni lettre ni « Personne ».
-  AzerothCommuneDB.chars[MOI].recipes = nil
+  poser({ { 2841, 32 }, { FLUX, 16 } }, nil, nil, { zoe = true, sansMetier = true })
   f = ns.prochaineDuProjet(p, nil)
   assert(f.etat == "ouvrir" and C(f) == "Ouvre Forge", "aucun métier relevé : " .. C(f))
   -- Aucun de mes personnages n'a la Forge (la recette, que personne ne connaît, entre dans l'arbre par l'option).
@@ -1383,8 +1359,8 @@ do
   SendMailNameEditBox, SendMailSubjectEditBox, MailFrameTab_OnClick, ClickSendMailItemButton = nil, nil, nil, nil
   GetSendMailItem, CursorHasItem, ClearCursor, SendMail, C_Timer.After = nil, nil, nil, nil, apres
   Composants.Supprimer(p.id)
-  C_Container, C_TradeSkillUI, C_Item.GetItemCount = nil, nil, function() return 0 end
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
+  C_TradeSkillUI, C_Item.GetItemCount = nil, function() return 0 end
+  AC.remettre() -- les sacs du jeu rendus
 end
 print("Composants : la Lettre du projet (destinataire, contenu, découpe à 12, libellés, pose) OK")
 
@@ -1397,8 +1373,8 @@ do
     recettes = {
       [2659] = { name = "Fonte du bronze", output = 2841, made_min = 2, profession = "Minage", reagents = { { id = 2840, qty = 1 }, { id = 3576, qty = 1 } } },
       [2657] = { name = "Fonte du cuivre", output = 2840, profession = "Minage", reagents = { { id = 2770, qty = 1 } } } },
-    persos = { [ALT] = { nom = "Alt Dupont", recipes = { Minage = { rank = 75, known = { [2659] = true } } } } } })
-  AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 75, known = { [2657] = true } } }
+    personnages = { [ALT] = { nom = "Alt Dupont" } },
+    metiers = { [ALT] = { Minage = { rang = 75, connues = ens({ 2659 }) } }, [MOI] = { Minage = { rang = 75, connues = ens({ 2657 }) } } } })
   local avant = ns.db().projets
   ns.db().projets = {} -- les projets des tests précédents rendus à la fin
   local p = Composants.NouveauProjet({ name = "Armure en bronze", lines = { { id = 2841, qty = 4 } } })
@@ -1416,7 +1392,6 @@ do
   for i = 1, 5 do Composants.NouveauProjet({ name = "P" .. i, lines = { { id = 2770, qty = 1 } } }) end
   assert(texte(2770) == "Utilisé dans : P1, P2, P3 +2", texte(2770))
   ns.db().projets = avant
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 end
 print("Composants : infobulle des objets OK")
 
@@ -1438,15 +1413,13 @@ do
     [3320] = { name = "Silex à aiguiser brut", output = 3470, profession = "Forge", reagents = { { id = 2835, qty = 2 } } },
     [2668] = { name = "Jambières grossières en bronze", output = 2865, profession = "Forge", reagents = { { id = 2835, qty = 1 } } },
   }
-  local vendeurs = AzerothCommuneDB.vendors
-  AzerothCommuneDB.vendors = { [1] = { items = { { id = 3857, price = 500, stack = 1 }, { id = 4289, price = 50, stack = 1 } } } }
-  local function poser(hv, sacs, connues, persos)
+  local MARCHANDS = { [3857] = 500, [4289] = 50 } -- charbon, sel
+  local ALT = "Player-6942-00000A17"
+  local function poser(hv, sacs, connues, alt) -- alt : les recettes connues d'un autre perso
     local t = {}
     for id, pc in pairs(hv) do t[id] = prix(pc) end
-    donnees({ hv = t, recettes = RECETTES, sacs = sacs, persos = persos })
-    local known = {}
-    for _, k in ipairs(connues) do known[k] = true end
-    AzerothCommuneDB.chars[MOI].recipes = { Minage = { rank = 300, known = known } }
+    donnees({ hv = t, recettes = RECETTES, sacs = sacs, marchands = MARCHANDS, personnages = alt and { [ALT] = { nom = "Alt Dupont" } },
+      metiers = { [MOI] = { Minage = { rang = 300, connues = ens(connues) } }, [ALT] = alt and { Minage = { rang = 300, connues = ens(alt) } } } })
     return ns.calculTransformations()
   end
   local function lignes(r)
@@ -1482,14 +1455,11 @@ do
   r = poser({ [3575] = 200 }, { [2772] = 58 }, { 3307 })
   assert(lignes(r) == "" and r.gain == 0, "minerai sans prix : rien")
   -- Recette que le personnage connecté ne connaît pas (un autre perso, si) : rien.
-  local ALT = "Player-6942-00000A17"
-  r = poser({ [2772] = 100, [3575] = 200 }, { [2772] = 58 }, {},
-    { [ALT] = { nom = "Alt Dupont", recipes = { Minage = { rank = 300, known = { [3307] = true } } } } })
+  r = poser({ [2772] = 100, [3575] = 200 }, { [2772] = 58 }, {}, { 3307 })
   assert(lignes(r) == "", "recette d'un autre perso : rien")
   -- Pas une transformation (une transmutation), même rentable : rien.
-  AzerothCommuneDB.chars = {}
-  donnees({ hv = { [3575] = prix(10), [3577] = prix(5000) }, recettes = RECETTES, sacs = { [3575] = 5 } })
-  AzerothCommuneDB.chars[MOI].recipes = { Alchimie = { rank = 300, known = { [11479] = true } } }
+  donnees({ hv = { [3575] = prix(10), [3577] = prix(5000) }, recettes = RECETTES, sacs = { [3575] = 5 }, marchands = MARCHANDS,
+    metiers = { [MOI] = { Alchimie = { rang = 300, connues = ens({ 11479 }) } } } })
   assert(#ns.calculTransformations().lignes == 0, "une transmutation n'est pas une transformation")
 
   -- La Forge : pierres à aiguiser et silex en sont (au meilleur gain par pierre), pas les jambières (même faites de pierre).
@@ -1548,16 +1518,12 @@ do
   assert(ns.avancerPhase(p) and ns.phase(p) == "fabriquer", "le charbon dans les sacs : directement en Fabriquer")
   Composants.Supprimer(p.id)
   -- Le Sel des peaux : au prix d'achat ; seul dans les sacs, il ne propose rien (il n'achète pas de peaux).
-  AzerothCommuneDB.chars = {}
-  donnees({ hv = { [783] = prix(50), [4231] = prix(200) }, recettes = RECETTES, sacs = { [783] = 10 } })
-  AzerothCommuneDB.chars[MOI].recipes = { ["Travail du cuir"] = { rank = 100, known = { [3816] = true } } }
+  local CUIR = { [MOI] = { ["Travail du cuir"] = { rang = 100, connues = ens({ 3816 }) } } }
+  donnees({ hv = { [783] = prix(50), [4231] = prix(200) }, recettes = RECETTES, sacs = { [783] = 10 }, marchands = MARCHANDS, metiers = CUIR })
   r = ns.calculTransformations()
   assert(lignes(r) == "3816×10" and r.gain == 10 * (190 - 50 - 47.5), lignes(r) .. " " .. r.gain)
-  commune.Conteneurs = function(garder) return garder("Backpack") and { b = { items = { { id = 4289, count = 30 } } } } or {} end
+  donnees({ hv = { [783] = prix(50), [4231] = prix(200) }, recettes = RECETTES, sacs = { [4289] = 30 }, marchands = MARCHANDS, metiers = CUIR })
   assert(#ns.calculTransformations().lignes == 0, "le sel seul : rien")
-
-  AzerothCommuneDB.vendors = vendeurs
-  commune.Conteneurs, AzerothCommuneDB.chars = realContainers, {}
 end
 print("Composants : transformations rentables des sacs OK")
 

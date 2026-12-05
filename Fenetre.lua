@@ -305,17 +305,14 @@ end
 local function openRecipe(n)
   local key = n.recipeKey
   if type(key) ~= "number" then return print("Composants : pas de recette à ouvrir pour " .. ns.itemLabel(n.id) .. ".") end
-  for _, prof in pairs(ns.knownRecipes()[UnitGUID("player")] or {}) do
-    if prof.known and prof.known[key] then
-      local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-      if not (loaded and loaded("Blizzard_Professions")) then return print("Composants : ouvre une fois ta fenêtre de métier, puis Maj+clic.") end
-      return C_TradeSkillUI.OpenRecipe(key)
-    end
+  local qui = AzerothCommune.QuiSaitFabriquer(key) -- le connecté d'abord
+  if qui[1] == UnitGUID("player") then
+    local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    if not (loaded and loaded("Blizzard_Professions")) then return print("Composants : ouvre une fois ta fenêtre de métier, puis Maj+clic.") end
+    return C_TradeSkillUI.OpenRecipe(key)
   end
   local who = {}
-  for k, metiers in pairs(ns.knownRecipes()) do
-    for _, prof in pairs(metiers) do if prof.known and prof.known[key] then who[#who + 1] = ns.prenom(k) end end
-  end
+  for i, g in ipairs(qui) do who[i] = ns.prenom(g) end
   print(("Composants : %s — %s."):format(n.recipe and n.recipe.name or "recette",
     #who > 0 and ("connue de " .. table.concat(who, ", ") .. ", pas de ce perso") or "aucun de tes persos ne la connaît"))
 end
@@ -607,7 +604,7 @@ local function refresh()
   local entier, confies = ns.confies(p, res)
   local g = ns.dessinArbre(entier and { cases = {}, liens = {}, blocs = {}, livraisons = {}, caseDe = {} } or res, confies)
   if entier then g.height = NODE_H end
-  local roots, market, total, incomplete = res.roots, res.market, res.total, res.incomplete
+  local roots, total, incomplete = res.roots, res.total, res.incomplete
   frame.syncProjet()
 
   for _, h in ipairs(headers) do h:Hide() end
@@ -757,7 +754,7 @@ local function refresh()
     or frame.clore:IsShown() and frame.clore or frame.lancerB
   frame.status:SetPoint("RIGHT", action, "LEFT", -12, 0)
 
-  frame.status:SetText(ns.texteHV(market) .. (lectureSeule() and " · lecture seule (« Préparer » pour changer)"
+  frame.status:SetText(ns.texteHV() .. (lectureSeule() and " · lecture seule (« Préparer » pour changer)"
     or " · « + » décompose, « – » achète tout fait") .. " · molette : zoom, glisser : déplacer") -- coupée au bouton d'action
 end
 ns.refreshCraftWindow = refresh
@@ -791,7 +788,7 @@ local function track(id, qty)
   refresh()
 end
 
--- La barre de recherche du socle (AzerothCommune#60 ; Composants souscrit aux deux types qu'elle lit) : l'objet choisi entre
+-- La barre de recherche du socle (AzerothCommune#60 ; ses questions souscrivent d'elles-mêmes) : l'objet choisi entre
 -- dans le projet affiché.
 local function searchBox(qty) return AzerothCommune.RechercheObjets(frame, qty, track) end
 

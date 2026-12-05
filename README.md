@@ -4,7 +4,7 @@ Add-on WoW Forever, catégorie Métiers : chaque objet décomposé en ses compos
 vos projets, ce qu'il reste à réunir. Glossaire : `CONTEXT.md`.
 
 - **Requiert** le socle Azeroth Commune (`## Dependencies: AzerothCommune`) : toutes les données (recettes, sacs, banque,
-  autres persos, prix de l'HV et des marchands) sont lues par lui.
+  autres persos, prix de l'HV et des marchands, noms d'objets) sont lues par ses questions (ADR 0005 de l'atelier).
 - **Seul**, Composants ne montre rien qui concerne un autre joueur (ni contrat, ni artisan d'en face) et ne connaît pas
   Handshake. Il offre l'**emplacement du bloc** (`Composants.Emplacements`, plus bas) : un autre add-on y dessine dans
   chaque bloc de l'arbre et sur la ligne du projet, et un bloc qu'il dit confié se réduit à une seule case ; dans les
@@ -58,7 +58,7 @@ vos projets, ce qu'il reste à réunir. Glossaire : `CONTEXT.md`.
 
 | Fichier | Rôle |
 |---|---|
-| `Donnees.lua` | accès au socle (recettes, inventaires, métiers, HV, noms d'objets), `ComposantsDB` |
+| `Donnees.lua` | ce qui reste propre à Composants autour des questions du socle (recettes connues d'un perso, état de l'HV, noms), `ComposantsDB` |
 | `Calcul.lua` | « acheter ou fabriquer » : le plan le moins cher d'un objet, choix entre recettes équivalentes, boucles écartées |
 | `Projet.lua` | les projets (identité stable, lignes, choix de case, projet tenu, phases, signal de changement), les projets de passage (Brouillon, Transformations) et Lancer, les cases, les blocs, l'arbre |
 | `Transformations.lua` | les transformations rentables des sacs : la meilleure chaîne de chaque matière, la répartition gourmande, une Fabrication par bout de chaîne |
@@ -105,7 +105,7 @@ local res = C.Arbre(p, sansStock, apports)
 -- apports = { [itemID] = true } facultatif : ces cases (et ce qu'il y a dessous) sortent de l'arbre, n.apport = leur quantité.
 -- res = { roots (le plan de chaque ligne), cases, caseDe (["T<i>"] ligne i, ["I<id>"] un objet), liens, total, incomplete,
 --   valeur (Valeur à l'HV : ses objets au prix le plus bas, nil sans prix), rapporte (nil si coût incomplet),
---   blocs (un par métier : key, step, cases, deliver, qty, inputs, crafters, best), blocDe[métier], livraisons, market }
+--   blocs (un par métier : key, step, cases, deliver, qty, inputs, crafters, best), blocDe[métier], livraisons }
 -- Ce qui reste à acheter à l'HV, pour chaque projet pas fini (ni Brouillon ni Transformations), comme la liste
 -- d'Auctionator des Besoins : sans la Récolte ni ce qu'un marchand vend. Calcule l'arbre de chaque projet (pas à chaque frame).
 C.AAcheter()                 -- { { projet = nom, id = itemID, qte = quantité qui manque }, … }

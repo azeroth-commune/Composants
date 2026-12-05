@@ -6,6 +6,14 @@ local function ecouler(s) -- horloge manuelle du simulateur : les minuteries pro
     pcall(A_Admin.SetManualClock, GetTime())
     A_Admin.AdvanceTime(s)
 end
+-- Les données relevées d'un test : données au socle par son adapter (AzerothCommuneTest.remplir, en forme des réponses de ses
+-- questions ; mes sacs vont dans ceux du jeu) ; chaque test repart du socle d'origine.
+local AC = AzerothCommuneTest
+local function inventaire(sacs) -- { [id] = n } dans mes sacs : l'inventaire, en forme de la réponse
+    local inv = {}
+    for id, n in pairs(sacs) do inv[id] = { sacs = n } end
+    return inv
+end
 
 -- Le bouton d'action en Fabriquer : la prochaine fabrication, sa case cerclée. 4 barres d'étain à fondre (Fonte de l'étain,
 -- réserve du socle), 4 minerais en sac ; les sacs, le métier ouvert et les réponses de C_TradeSkillUI sont ceux du test.
@@ -24,24 +32,17 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         CraftRecipe = function(k, n) lance[#lance + 1] = { k, n } end,
     }
     for n, fn in pairs(faux) do garde[n], T[n] = T[n], fn end
-    local G = { InCombatLockdown = InCombatLockdown, Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount,
+    local G = { InCombatLockdown = InCombatLockdown, GetItemCount = C_Item.GetItemCount,
         unlearned = ComposantsDB.options.unlearned, GetProfessions = GetProfessions, GetProfessionInfo = GetProfessionInfo }
     InCombatLockdown = function() return combat end
-    AzerothCommune.Conteneurs = function(garder)
-        local items = {}
-        for id, n in pairs(sacs) do items[#items + 1] = { id = id, count = n } end
-        return garder("Backpack") and { b = { items = items } } or {}
-    end
     C_Item.GetItemCount = function(id) return sacs[id] or 0 end
     ComposantsDB.options.unlearned = true
-    -- Le relevé du socle (5 s après la connexion, puis chaque minute) tombe pendant le test et noterait ces faux sacs et ce
-    -- faux métier sur la fiche du perso et dans ses lots : rendus tels quels.
-    local function copie(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copie(v) end return c end
-    local moi = UnitGUID("player")
-    local fiche, lots = copie(AzerothCommuneDB.chars[moi]), copie(AzerothCommuneDB.lots)
     -- Le personnage a le Minage (en jeu, le socle le relève dès la connexion, puis chaque minute) : celui du simulateur a
-    -- d'autres métiers relevés, et sans le Minage ce serait la Lettre du projet.
-    AzerothCommuneDB.chars[moi].professions = { { name = "Minage", rank = 1, max = 75 } }
+    -- d'autres métiers relevés, et sans le Minage ce serait la Lettre du projet. Le relevé du socle (5 s après la connexion,
+    -- puis chaque minute) tombe pendant le test : le jeu lui dit aussi le Minage.
+    local moi = UnitGUID("player")
+    local function poser() AC.remplir({ inventaires = { [moi] = inventaire(sacs) }, metiers = { [moi] = { Minage = { rang = 1, max = 75 } } } }) end
+    poser()
     GetProfessions = function() return 1 end
     GetProfessionInfo = function() return "Minage", nil, 1, 75 end
     local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
@@ -161,6 +162,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         assertNotNil(ligne(content, "^Projet · .* · 11 s de fabrication"), "la ligne du projet suit")
         -- Les 4 fondues : les barres dans les sacs, tout est fait ; ça se lit sur la ligne du projet.
         sacs = { [3576] = 4 }
+        poser()
         fonte(2)
         FireEvent("BAG_UPDATE_DELAYED")
         ecouler(1)
@@ -170,6 +172,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         assertTrue(ComposantsFrame.clore:IsVisible() and not ComposantsFrame.lancerB:IsVisible(), "Fini : « Clore », seul")
         -- Fini est gardé (des barres vendues ne rouvrent rien) ; le fil ramène en Fabriquer, le bouton revient.
         sacs = { [2771] = 4 }
+        poser()
         FireEvent("BAG_UPDATE_DELAYED")
         ecouler(1)
         assertEquals("fini", p.phase, "Fini gardé")
@@ -203,6 +206,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         assertEquals("/cast Minage", b:GetAttribute("macrotext"))
         -- Sans composants : le bouton dit ce qui manque, grisé.
         sacs = {}
+        poser()
         FireEvent("BAG_UPDATE_DELAYED")
         ecouler(1)
         assertTrue(b:GetText():find("^Il manque ") ~= nil, b:GetText())
@@ -212,6 +216,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         assertNil(barre:GetScript("OnUpdate"), "hors fabrication : pas d'OnUpdate")
         -- Tout fabriqué : « Clore », le bouton d'action en bas, sans Maj ; le projet sort de la liste.
         sacs = { [3576] = 4 }
+        poser()
         FireEvent("BAG_UPDATE_DELAYED")
         ecouler(1)
         local clore = ComposantsFrame.clore
@@ -222,10 +227,9 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         assertNil(Composants.Projet(p.id), "clos : le projet n'est plus là")
     end)
     for n in pairs(faux) do T[n] = garde[n] end
-    InCombatLockdown, AzerothCommune.Conteneurs, C_Item.GetItemCount = G.InCombatLockdown, G.Conteneurs, G.GetItemCount
+    InCombatLockdown, C_Item.GetItemCount = G.InCombatLockdown, G.GetItemCount
     GetProfessions, GetProfessionInfo = G.GetProfessions, G.GetProfessionInfo
     ComposantsDB.options.unlearned = G.unlearned
-    AzerothCommuneDB.chars[moi], AzerothCommuneDB.lots = fiche, lots
     Composants.Supprimer(p.id)
     ProfessionsFrame:Hide()
     if ComposantsFrame then ComposantsFrame:Hide() end
@@ -251,12 +255,8 @@ test("une ligne fabrication compte ses fabrications faites, même lancées par l
         CraftRecipe = function() lances = lances + 1 end,
     }
     for n, fn in pairs(faux) do garde[n], T[n] = T[n], fn end
-    local G = { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, unlearned = ComposantsDB.options.unlearned }
-    AzerothCommune.Conteneurs = function(garder)
-        local items = {}
-        for id, n in pairs(sacs) do items[#items + 1] = { id = id, count = n } end
-        return garder("Backpack") and { b = { items = items } } or {}
-    end
+    local G = { GetItemCount = C_Item.GetItemCount, unlearned = ComposantsDB.options.unlearned }
+    AC.remplir({ inventaires = { [UnitGUID("player")] = inventaire(sacs) } })
     C_Item.GetItemCount = function(id) return sacs[id] or 0 end
     ComposantsDB.options.unlearned = true
     local p = Composants.NouveauProjet({ name = "Tranche d'étain" })
@@ -337,7 +337,7 @@ test("une ligne fabrication compte ses fabrications faites, même lancées par l
         assertEquals(4, p.faites[3304], "rien de plus à compter")
     end)
     for n in pairs(faux) do T[n] = garde[n] end
-    AzerothCommune.Conteneurs, C_Item.GetItemCount = G.Conteneurs, G.GetItemCount
+    C_Item.GetItemCount = G.GetItemCount
     ComposantsDB.options.unlearned = G.unlearned
     Composants.Supprimer(p.id)
     ProfessionsFrame:Hide()
@@ -348,12 +348,11 @@ end)
 -- La Lettre du projet (#49) : 4 barres d'étain à fondre, 4 minerais en sac, et le personnage connecté n'a pas le Minage
 -- (il a la Couture : sans aucun métier relevé, rien ne serait déduit). Le
 -- libellé du bouton d'action suit la situation ; un clic, boîte ouverte, remplit la lettre du jeu sans l'envoyer. Les sacs
--- et les appels du courrier sont ceux du test ; l'envoi passe par le vrai crochet du socle (SendMail, MAIL_SEND_SUCCESS).
+-- (ceux du jeu, par emplacement) et les appels du courrier sont ceux du test ; les métiers, donnés au socle par son adapter ;
+-- l'envoi passe par le vrai crochet du socle (SendMail, MAIL_SEND_SUCCESS).
 test("la Lettre du projet : le libellé du bouton d'action selon la situation, le clic remplit la lettre", function()
     local moi, BEL = UnitGUID("player"), "Player-" .. AzerothCommune.Royaume() .. "-00000BE1"
     local sacs, jointes, curseur, envois, poses = { [2771] = 4 }, {}, nil, 0, 0
-    local function copie(t) if type(t) ~= "table" then return t end local c = {} for k, v in pairs(t) do c[k] = copie(v) end return c end
-    local fiche, lots = copie(AzerothCommuneDB.chars[moi]), copie(AzerothCommuneDB.lots)
     local function champ() local t return { SetText = function(_, x) t = x end, GetText = function() return t end } end
     -- Les globales du test, rendues à la fin ; SendMail (crocheté par le socle) reste celui du simulateur.
     local faux = {
@@ -368,8 +367,7 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         CursorHasItem = function() return curseur ~= nil end,
         ClearCursor = function() curseur = nil end,
     }
-    local G, GC = {}, { Conteneurs = AzerothCommune.Conteneurs, GetItemCount = C_Item.GetItemCount, C = {},
-        unlearned = ComposantsDB.options.unlearned }
+    local G, GC = {}, { GetItemCount = C_Item.GetItemCount, C = {}, unlearned = ComposantsDB.options.unlearned }
     ComposantsDB.options.unlearned = true -- la fonte entre dans l'arbre même quand personne ne la connaît
     for n, fn in pairs(faux) do G[n], _G[n] = _G[n], fn end
     local fauxC = {
@@ -379,11 +377,10 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         SplitContainerItem = function(_, _, n) curseur = n end,
     }
     for n, fn in pairs(fauxC) do GC.C[n], C_Container[n] = C_Container[n], fn end
-    AzerothCommune.Conteneurs = function(garder)
-        return garder("Backpack") and { b = { items = { sacs[2771] and { id = 2771, count = sacs[2771] } } } } or {}
-    end
     C_Item.GetItemCount = function(id) return sacs[id] or 0 end
-    AzerothCommuneDB.chars[moi].professions, AzerothCommuneDB.chars[moi].recipes = { { name = "Couture", rank = 1, max = 75 } }, nil
+    -- Mes sacs : ceux du jeu (fauxC), pas d'inventaire à moi donné à l'adapter.
+    local COUTURE = { [moi] = { Couture = { rang = 1, max = 75 } } }
+    AC.remplir({ metiers = COUTURE })
     local p = Composants.NouveauProjet({ name = "Barres d'étain", lines = { { id = 3576, qty = 4 } } })
     local b
     local function maj() FireEvent("BAG_UPDATE_DELAYED"); ecouler(1) end
@@ -409,7 +406,8 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         assertEquals("Personne n'a le Minage", b:GetText())
         assertTrue(not b:IsEnabled(), "personne : grisé")
         -- Bélégar l'a. Boîte fermée : rien à cliquer.
-        AzerothCommuneDB.chars[BEL] = { nom = "Bélégar Dupont", errors = {}, lots = {}, recipes = { Minage = { rank = 150, known = { [3304] = true } } } }
+        AC.remplir({ personnages = { [BEL] = { nom = "Bélégar Dupont" } },
+            metiers = { [moi] = COUTURE[moi], [BEL] = { Minage = { rang = 150, connues = { [3304] = true } } } } })
         maj()
         assertEquals("À envoyer à Bélégar (boîte aux lettres)", b:GetText())
         assertTrue(not b:IsEnabled(), "boîte fermée : grisé")
@@ -455,7 +453,7 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
         jointes[1] = 3
         envoyer()
         assertEquals("Lettre suivante pour Bélégar", b:GetText())
-        assertEquals(3, AzerothCommuneDB.chars[BEL].mail[1].items[1].count, "le socle l'a mise au courrier de Bélégar")
+        assertEquals(3, AzerothCommune.Inventaire(BEL)[2771].courrier, "le socle l'a mise au courrier de Bélégar")
         -- Boîte fermée entre-temps : à envoyer ; rouverte, la suivante se prépare et part : tout est envoyé.
         MailFrame:Hide(); FireEvent("MAIL_CLOSED")
         ecouler(1)
@@ -489,8 +487,7 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
     MailFrame:Hide(); FireEvent("MAIL_CLOSED")
     for n in pairs(faux) do _G[n] = G[n] end
     for n in pairs(fauxC) do C_Container[n] = GC.C[n] end
-    AzerothCommune.Conteneurs, C_Item.GetItemCount = GC.Conteneurs, GC.GetItemCount
-    AzerothCommuneDB.chars[moi], AzerothCommuneDB.lots, AzerothCommuneDB.chars[BEL] = fiche, lots, nil
+    C_Item.GetItemCount = GC.GetItemCount
     ComposantsDB.options.unlearned = GC.unlearned
     Composants.Supprimer(p.id)
     if ComposantsFrame then ComposantsFrame:Hide() end

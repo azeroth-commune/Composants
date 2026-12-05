@@ -79,8 +79,7 @@ function ns.pousserAuctionator(siChange)
   -- Un projet Fini ne fait plus rien acheter, même ses objets vendus.
   local rows = p and not ns.estPassage(p) and ns.phase(p) ~= "fini" and ns.orderNeeds(ns.besoinsArbre(p)) or {}
   for _, a in ipairs(ns.achatsHV(rows)) do
-    local it = ns.items()[a.id]
-    local nom = (it and it.name) or C_Item.GetItemInfo(a.id)
+    local nom = ns.nomObjet(a.id)
     if nom then termes[#termes + 1] = api.ConvertToSearchString("Composants", { searchString = nom, isExact = true, quantity = a.qty }) end
   end
   local cle = table.concat(termes, "^")
@@ -115,14 +114,15 @@ do
 end
 
 -- L'objet qui apprend une recette : « Plans : Claymore en mithril », « Formule : … », « Patron : … ».
--- ponytail: par le nom, faute de lien recette -> objet dans les données ; nil si jamais vu
+-- ponytail: par le nom (la recherche d'objets du socle, les 50 premiers qui contiennent le nom), faute de patron dans la base
+-- des recettes ; nil si jamais vu
 local recipeItems = {}
 function ns.recipeItem(name)
   if recipeItems[name] ~= nil then return recipeItems[name] or nil end
   local found = false
-  for id, it in pairs(ns.items()) do
+  for _, it in ipairs(AzerothCommune.ChercherObjets(name, 50)) do
     local n = it.name
-    if n and #n > #name and n:sub(-#name) == name and n:sub(1, #n - #name):find(":%s*$") then found = id break end
+    if #n > #name and n:sub(-#name) == name and n:sub(1, #n - #name):find(":%s*$") then found = it.id break end
   end
   recipeItems[name] = found
   return found or nil
@@ -182,8 +182,7 @@ local function ahSearch(id)
   local ah = AuctionHouseFrame
   local bar = ah and ah:IsShown() and ah.SearchBar
   if not bar then return print("Composants : ouvre l'hôtel des ventes, puis clique sur la ligne.") end
-  local it = ns.items()[id]
-  local name = (it and it.name) or C_Item.GetItemInfo(id)
+  local name = ns.nomObjet(id)
   if not name then return end
   bar:SetSearchText(name)
   if ah.GetDisplayMode and AuctionHouseFrameDisplayMode and ah:GetDisplayMode() ~= AuctionHouseFrameDisplayMode.Buy then
