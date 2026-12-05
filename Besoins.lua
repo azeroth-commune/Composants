@@ -23,19 +23,19 @@ function ns.besoinsArbre(p, opts)
   return res
 end
 
--- Réuni (Phase, CONTEXT.md) : chaque ligne des Besoins est dans les sacs (le courrier, la banque et les autres persos ne comptent pas),
--- aucune recette n'est à apprendre (il faut l'avoir pour fabriquer, comme les composants), sauf celle dont le patron est
--- dans les sacs (elle s'apprend au premier bouton de Fabriquer), et ce que le fournisseur de
--- l'emplacement a pris en charge est arrivé (ns.closEmplacement). C'est la condition de Réunir → Fabriquer
--- (ns.avancerPhase, Projet.lua).
-local function reuni(p, res)
-  if #p.lines == 0 or not ns.closEmplacement(p) then return false end
+-- Réuni (Phase, CONTEXT.md) : chaque ligne des Besoins (res = ns.besoinsArbre) est dans les sacs (le courrier, la banque
+-- et les autres persos ne comptent pas), aucune recette n'est à apprendre (il faut l'avoir pour fabriquer, comme les
+-- composants), sauf celle dont le patron est dans les sacs (elle s'apprend au premier bouton de Fabriquer). Avec ce que le
+-- fournisseur de l'emplacement a pris en charge, arrivé (ns.closEmplacement), c'est la condition de Réunir → Fabriquer
+-- (ns.avancerPhase, Projet.lua, qui seul l'applique).
+function ns.reuni(p, res)
+  if #p.lines == 0 then return false end
   local rows, recettes = ns.orderNeeds(res)
   for _, r in ipairs(recettes) do if not r.enSac then return false end end
   for _, r in ipairs(rows) do if r.have[1] < r.required then return false end end
   return true
 end
-function ns.toutReuni(p, opts) return reuni(p, ns.besoinsArbre(p, opts)) end
+function ns.toutReuni(p, opts) return ns.closEmplacement(p) and ns.reuni(p, ns.besoinsArbre(p, opts)) end
 
 -- La Récolte (CONTEXT.md) : les objets des Besoins que le joueur compte récolter plutôt qu'acheter, pour tous ses
 -- projets : ComposantsDB.recolte = { [itemID] = true } ; sans choix, l'objet est à acheter.
@@ -325,11 +325,7 @@ function ns.refreshNeeds()
   -- seul), la vue de sa phase prend la place.
   if ns.phase(p) ~= "reunir" then return ns.montrerVue() end
   local res = ns.besoinsArbre(p)
-  local fini = ns.finiEmplacement(p) -- un seul appel au fournisseur
-  if fini or reuni(p, res) then
-    ns.projetPhase(p, fini and "fini" or "fabriquer")
-    return ns.montrerVue()
-  end
+  if ns.avancerPhase(p, nil, res) then return ns.montrerVue() end -- (tout réuni : Fabriquer ; le fournisseur dit Fini)
   local list, recipes = ns.orderNeeds(res)
   used, frame.y = 0, 0
   -- Une ligne prend la largeur du défilement : agrandie, la fenêtre élargit les noms et les barres.

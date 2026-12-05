@@ -620,6 +620,27 @@ do
   Composants.Emplacements({ clos = function() error("boum") end })
   assert(not ns.closEmplacement(p) and #erreurs == 1, "erreur : pas clos, signalée")
   geterrorhandler = handler
+  -- La Phase et la part confiée vivent dans le Projet (Composants#55) : une avance interroge fini et clos une fois chacun,
+  -- et la part confiée se calcule sans fenêtre.
+  local appels = {}
+  local function compte(champ, r) return function() appels[champ] = (appels[champ] or 0) + 1 return r end end
+  Composants.Emplacements({ fini = compte("fini", nil), clos = compte("clos", true), confie = function(_, b) return b and b.key == "Forge" end,
+    aDonner = function() return { [5500] = true } end })
+  ns.projetPhase(p, "reunir")
+  ns.avancerPhase(p)
+  assert(appels.fini == 1 and appels.clos == 1, ("une avance : fini %s, clos %s"):format(tostring(appels.fini), tostring(appels.clos)))
+  local res = ns.projetArbre(p, TOUT)
+  local part, entier, confies = ns.partConfiee(p, res)
+  assert(not entier and confies.Forge and not confies.Minage, "la forge confiée, pas le minage")
+  assert(part[res.caseDe.T1] and part[res.caseDe.T2] and not part[res.caseDe.I2841] and not part[res.caseDe.I5500],
+    "la part confiée : marteau et cuirasse ; ni le bronze (du minage) ni la perle (donnée)")
+  assert(ns.partDesBlocs(res, confies)[res.caseDe.I5500], "la part des blocs, elle, garde la perle")
+  local fen = io.open("Composants/Fenetre.lua"):read("*a")
+  for _, mot in ipairs({ "aDonner", "partConfiee", "\"clos\"", "f.clos", "\"apports\"", "pcall(fn" }) do
+    assert(not fen:find(mot, 1, true), "plus dans la fenêtre : " .. mot)
+  end
+  local bes = io.open("Composants/Besoins.lua"):read("*a")
+  assert(not bes:find("projetPhase", 1, true) and not bes:find("finiEmplacement", 1, true), "les Besoins ne recopient plus la règle des phases")
   Composants.Emplacements(avant)
   assert(ns.closEmplacement(p), "sans fournisseur : clos")
   Composants.Supprimer(p.id)

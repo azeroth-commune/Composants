@@ -27,70 +27,9 @@ local COLORS = {
 }
 
 local frame, arbre -- arbre : l'Arbre du socle (AzerothCommune.Arbre), sa toile qui défile
--- Le fournisseur des emplacements (API.lua), si ce projet en a : jamais un projet de passage (on n'y commande rien), qui ne
--- lui est donc jamais passé.
-local function F(p) return not ns.estPassage(p) and ns.fournisseur or nil end
--- Appeler le fournisseur : une erreur chez lui ne casse pas la fenêtre (elle est signalée).
-local function appel(fn, ...)
-  local ok, r = pcall(fn, ...)
-  if ok then return r end
-  geterrorhandler()(r)
-end
--- Demander au fournisseur (s'il est là pour p et a ce champ) : f[quoi](...) ; nil sans lui.
-function ns.demander(p, quoi, ...)
-  local f = F(p)
-  if f and f[quoi] then return appel(f[quoi], ...) end
-end
--- Le bloc (nil = le projet entier) est-il confié ?
-local function confie(p, bloc) return ns.demander(p, "confie", p, bloc) and true or false end
--- Les blocs confiés de p, sur son arbre res : entier = le projet entier l'est ; confies = { [métier] = true }.
-function ns.confies(p, res)
-  local entier, confies = #res.roots > 0 and confie(p, nil), {}
-  for _, grp in ipairs(res.blocs) do confies[grp.key] = confie(p, grp) or nil end
-  return entier, confies
-end
--- La part confiée (Besoins.lua) : les cases que le joueur n'a pas à réunir, { [case] = true } — tout l'arbre quand le
--- projet entier est confié, sinon les cases des blocs confiés et ce qui n'est fabriqué que pour eux (ns.reduire) ; sauf
--- ce que le joueur leur donne lui-même (aDonner), qui reste à réunir.
-function ns.partConfiee(p, res)
-  local entier, confies = ns.confies(p, res)
-  local part = {}
-  if entier then for _, n in ipairs(res.cases) do part[n] = true end
-  else part = select(3, ns.reduire(res, confies)) end
-  local donne = ns.demander(p, "aDonner", p) or {}
-  -- Ce que le joueur donne, et ce qu'il lui faut pour le faire lui-même (sa case entière) : à réunir, comme les autres.
-  local function rendre(n)
-    if not part[n] then return end
-    part[n] = nil
-    for _, k in ipairs(n.children or {}) do rendre(k) end
-  end
-  for n in pairs(part) do if donne[n.id] then rendre(n) end end
-  return part
-end
--- Tout ce que le fournisseur a pris en charge pour p est-il arrivé ? Vrai sans lui (ou sans ce champ) ; une erreur chez
--- lui (signalée) : non.
-function ns.closEmplacement(p)
-  local f = F(p)
-  if not (f and f.clos) then return true end
-  return appel(f.clos, p) and true or false
-end
 -- Le projet affiché ; déclaré ici, avant toute fonction qui l'appelle (déclaré plus bas, une bulle d'étiquette de commande
 -- appelait un « projet » global inexistant).
 local function projet() return ns.projetCourant() end
--- Le fournisseur refuse-t-il Lancer ? Sa raison (« Lancer (<raison>) »), ou nil. Une erreur chez lui (signalée) : nil.
-function ns.refusLancer(p)
-  local r = ns.demander(p, "lancer", p)
-  return type(r) == "string" and r or nil
-end
--- Le fournisseur dit-il Fini lui-même ? true ou false (lui seul décide), nil (la règle de Composants : l'arbre plein et
--- clos ; aussi sans lui, sans ce champ, ou sur une erreur chez lui, signalée).
-function ns.finiEmplacement(p)
-  local r = ns.demander(p, "fini", p)
-  if r == nil then return nil end
-  return r and true or false
-end
--- Les cases que le fournisseur dit fournies par un autre (nil sans lui) : elles sortent de l'arbre.
-function ns.apportsEmplacement(p) return ns.demander(p, "apports", p) end
 -- Couleur de chaque artisan, dans l'ordre de la liste (ton perso d'abord) ; rouge = personne ne sait le faire.
 local CRAFTER_COLORS = { { 1.00, 0.82, 0.00 }, { 0.30, 0.80, 0.85 }, { 0.95, 0.65, 0.25 }, { 0.95, 0.45, 0.75 }, { 0.45, 0.85, 0.58 } }
 -- Étiquettes des livraisons entre artisans : survol = la liste.
@@ -197,15 +136,14 @@ end
 -- confies (facultatif) = { [métier] = true } : ces blocs (confiés, l'emplacement du bloc) se réduisent à une seule case
 -- (ns.reduire) ; grp.case = elle, à la place de leurs cases.
 -- Un bloc confié : sa case la plus haute (une ligne du projet, sinon ce qu'il livre à un autre bloc) le représente ; ses
--- autres cases s'y fondent, et ce qui n'est pas fabriqué sous lui (la part de l'artisan) sort du dessin, sauf ce qu'un autre
--- y prend aussi. Les liens passent par elle, un seul par paire de cases, sans quantité quand plusieurs s'y fondent.
--- Rend les cases et les liens à dessiner (les mêmes tables quand rien n'est confié), et la part confiée : { [case] = true }
--- pour les cases des blocs confiés et ce qui sort du dessin avec eux (ns.partConfiee, les Besoins).
+-- autres cases s'y fondent, et sa part (la part des blocs du Projet, ns.partDesBlocs : ce qui n'est fabriqué ou acheté que
+-- pour lui) sort du dessin. Les liens passent par elle, un seul par paire de cases, sans quantité quand plusieurs s'y
+-- fondent. Rend les cases et les liens à dessiner (les mêmes tables quand rien n'est confié).
 -- ponytail: une matière prise à la fois par un bloc confié et par un autre reste entière (la part de l'artisan n'en est
 -- pas retranchée) ; à compter lien par lien si ça gêne.
 function ns.reduire(res, confies)
-  if not (confies and next(confies)) then return res.cases, res.liens, {} end
-  local bloc, rep = {}, {}
+  if not (confies and next(confies)) then return res.cases, res.liens end
+  local part, bloc, rep = ns.partDesBlocs(res, confies), {}, {}
   for _, grp in ipairs(res.blocs) do
     for _, n in ipairs(grp.cases) do bloc[n] = grp.key end
     if confies[grp.key] then
@@ -214,27 +152,12 @@ function ns.reduire(res, confies)
       grp.case = rep[grp.key]
     end
   end
-  -- La bande d'une case pas fabriquée : celle de son premier parent (la règle du dessin, plus bas).
-  local premier = {}
-  for _, e in ipairs(res.liens) do premier[e.to] = premier[e.to] or e.from end
-  local function bande(n, k)
-    if bloc[n] ~= nil or k > #res.cases then return bloc[n] end
-    return premier[n] and bande(premier[n], k + 1)
-  end
   local vers = {} -- vers[n] = la case qui la dessine (elle-même, la case de son bloc confié), nil = sortie du dessin
   for _, n in ipairs(res.cases) do
-    local b = bande(n, 0)
-    if not rep[b] then vers[n] = n
-    elseif bloc[n] then vers[n] = rep[b]
-    else
-      for _, e in ipairs(res.liens) do if e.to == n and bande(e.from, 0) ~= b then vers[n] = n end end
-    end
+    if rep[bloc[n]] then vers[n] = rep[bloc[n]] elseif not part[n] then vers[n] = n end
   end
-  local list, edges, vu, part = {}, {}, {}, {}
-  for _, n in ipairs(res.cases) do
-    if vers[n] == n then list[#list + 1] = n end
-    if vers[n] ~= n or rep[bloc[n]] == n then part[n] = true end
-  end
+  local list, edges, vu = {}, {}, {}
+  for _, n in ipairs(res.cases) do if vers[n] == n then list[#list + 1] = n end end
   for _, e in ipairs(res.liens) do
     local f, t = vers[e.from], vers[e.to]
     local k = f and t and f ~= t and (f.key .. ">" .. t.key)
@@ -244,7 +167,7 @@ function ns.reduire(res, confies)
         qty = (f == e.from and t == e.to) and e.qty or nil }
     end
   end
-  return list, edges, part
+  return list, edges
 end
 
 function ns.dessinArbre(res, confies)
@@ -600,7 +523,8 @@ local function refresh()
   local res = ns.projetArbre(projet(), nil, ns.apportsEmplacement(projet()))
   ns.avancerPhase(projet(), res) -- Fabriquer → Fini, tout seul
   -- L'emplacement du bloc : les blocs confiés, chacun réduit à une case ; le projet entier confié, une seule case en tout.
-  local p, f = projet(), F(projet())
+  local p = projet()
+  local f = ns.fournisseurDe(p) -- l'emplacement du bloc : le fournisseur y dessine (ns.demander, Projet.lua)
   local entier, confies = ns.confies(p, res)
   local g = ns.dessinArbre(entier and { cases = {}, liens = {}, blocs = {}, livraisons = {}, caseDe = {} } or res, confies)
   if entier then g.height = NODE_H end
@@ -636,7 +560,7 @@ local function refresh()
     if entier then zp:SetPoint("TOPLEFT", arbre.toile, "TOPLEFT", MARGIN, -TOP)
     else zp:SetPoint("LEFT", headers[1], "RIGHT", 12, 0); zp:SetWidth(1) end
     zp:Show()
-    appel(f.bloc, zp, p, nil, entier)
+    ns.demander(p, "bloc", zp, p, nil, entier)
   end
 
   -- Les liens : à la couleur de leur case d'arrivée, la quantité juste avant elle ; une livraison entre blocs : un seul lien
@@ -694,7 +618,7 @@ local function refresh()
       boxOf[grp.key], b.grp = b, grp
       -- L'emplacement : une bande sur la ligne de titre ; confié, la case du bloc (à la place de la sienne).
       b.zone:SetShown(f ~= nil and not grp.case)
-      if b.zone:IsShown() then b.zone:SetWidth(1); appel(f.bloc, b.zone, p, grp, false) end
+      if b.zone:IsShown() then b.zone:SetWidth(1); ns.demander(p, "bloc", b.zone, p, grp, false) end
       if f and grp.case then
         usedZones = usedZones + 1
         local z = zonesCase[usedZones] or newZone(true)
@@ -702,7 +626,7 @@ local function refresh()
         z:ClearAllPoints()
         z:SetPoint("TOPLEFT", arbre.toile, "TOPLEFT", grp.case.x, -(grp.case.y + TOP))
         z:Show()
-        appel(f.bloc, z, p, grp, true)
+        ns.demander(p, "bloc", z, p, grp, true)
       end
     end
   end
