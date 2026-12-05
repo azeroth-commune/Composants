@@ -896,7 +896,13 @@ do
       local f = promis[k]
       assert(f, ("%s : champ non promis « %s »"):format(quoi, tostring(k)))
       if f == "blocs" then liste(v, function(b) champs(b, PROMIS.bloc, "bloc") end)
-      elseif f == "blocDe" then for m, b in pairs(v) do assert(t.blocs and b == t.blocDe[m], "blocDe") champs(b, PROMIS.bloc, "bloc") end
+      elseif f == "blocDe" then
+        for m, b in pairs(v) do
+          local dans = false
+          for _, x in ipairs(t.blocs or {}) do dans = dans or x == b end
+          assert(dans and b.key == m, "blocDe[métier] : le bloc de blocs qui a cette clé")
+          champs(b, PROMIS.bloc, "bloc")
+        end
       elseif f == "paires" then liste(v, function(x) champs(x, PROMIS.paire, quoi .. "." .. k) end)
       elseif f == "entrees" then liste(v, function(x) champs(x, PROMIS.entree, "entrée") end)
       elseif f == "artisans" then liste(v, function(x) champs(x, PROMIS.artisan, "artisan") end)
