@@ -24,16 +24,12 @@ function ns.destinataireLettre(metier, artisans, moi, factions)
   return a
 end
 
--- Ce qu'un personnage détient (sacs, banque, courrier relevés par le socle) : { [objet] = nombre }.
+-- Ce qu'un personnage détient (sacs, banque, courrier : l'Inventaire du socle) : { [objet] = nombre }.
 function ns.detenuPar(guid)
-  local t, c = {}, ns.inventaires()[guid] or {}
-  for _, lieu in ipairs({ "bags", "bank", "mail" }) do
-    for _, sac in pairs(c[lieu] or {}) do
-      for _, it in ipairs(sac.items or {}) do
-        local id = it.id or tonumber(it.link and it.link:match("item:(%d+)"))
-        if id then t[id] = (t[id] or 0) + (it.count or 1) end
-      end
-    end
+  local t = {}
+  for id, o in pairs(AzerothCommune.Inventaire(guid) or {}) do
+    local n = o.sacs + o.banque + o.courrier
+    if n > 0 then t[id] = n end
   end
   return t
 end

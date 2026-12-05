@@ -9,13 +9,15 @@ local lib = AzerothCommune
 for _, t in ipairs({ "recettes connues", "base des recettes", "inventaires", "métiers et compétences", "marchands", "objets",
   "cours de l'HV" }) do lib:Souscrire(t) end
 
--- Recettes connues de tous les persos relevés : { [GUID] = { [métier] = { rank, max, known = { [clé] = difficulté } } } }
-function ns.knownRecipes()
-  local d = lib:Lire("recettes connues", "tous")
-  return d and d.persos or {}
+-- Les recettes que connaît l'un de mes personnages (guid ; nil : le connecté), tous métiers : { [clé] = true } (Metiers du
+-- socle).
+function ns.connuesDe(guid)
+  local t = {}
+  for _, m in pairs(lib.Metiers(guid) or {}) do
+    for k in pairs(m.connues or {}) do t[k] = true end
+  end
+  return t
 end
--- Un type par perso, tous les persos relevés : { [GUID] = … }.
-local function parPerso(t) local d = lib:Lire(t, "tous") return d and d.persos or {} end
 
 -- Recettes : la base des recettes du socle (celles vues dans les fenêtres de métier, puis sa réserve extraite du client
 -- pour les objets qu'aucune recette vue ne fabrique). Chaque recette porte la compétence pour l'apprendre (level), plafonnée
@@ -34,12 +36,6 @@ function ns.recipes()
   end
   return recettes
 end
--- { [GUID] = { bags, bank, … } } ; { [GUID] = { professions, skills } }
-function ns.inventaires() return parPerso("inventaires") end
-function ns.metiers() return parPerso("métiers et compétences") end
--- Mes sacs, lus à l'instant (la fenêtre se recalcule à chaque changement de sac).
-function ns.mesSacs() return lib.Conteneurs(lib.EstSac) end
-
 -- Noms d'objets : le catalogue des objets du socle, sinon ceux arrivés du serveur cette session, en mémoire seulement.
 local nomsDeSession = {}
 function ns.items() return lib:Lire("objets") or nomsDeSession end

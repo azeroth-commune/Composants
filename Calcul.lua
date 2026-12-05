@@ -12,12 +12,11 @@ local MAX_DEPTH = 10 -- garde-fou ; les boucles (A fait B fait A) sont coupées 
 -- lib:PrixMarchands), les mêmes que pour la caution et le Journal du Négoce.
 local lib = AzerothCommune
 
+-- Les recettes connues de l'un de mes personnages : { [clé] = true }.
 local function knownRecipes()
   local known = {}
-  for _, metiers in pairs(ns.knownRecipes()) do
-    for _, p in pairs(metiers) do
-      for key in pairs(p.known or {}) do known[key] = true end
-    end
+  for _, p in ipairs(lib.Personnages()) do
+    for key in pairs(ns.connuesDe(p.guid)) do known[key] = true end
   end
   return known
 end
@@ -194,28 +193,27 @@ end
 ns.shopping = shopping
 
 -- Le stock selon les options : mes sacs (lus à l'instant) et mon courrier (dernier passage à la boîte ; « Déduire mes
--- sacs »), ma banque (dernier passage), mes autres persos (relevés par le socle, courrier compris). Une lettre a la forme
--- d'un sac (items) ; son objet porte son id, ou à défaut son lien.
+-- sacs »), ma banque (dernier passage), mes autres persos (relevés par le socle, courrier compris) : l'Inventaire du socle.
 local function buildStock(opts)
   if not (opts.bags or opts.bank or opts.alts) then return nil end
   local stock = {}
-  local function add(containers, pool)
-    for _, bag in pairs(containers or {}) do
-      for _, it in ipairs(bag.items or {}) do
-        local id = it.id or tonumber(it.link and it.link:match("item:(%d+)"))
-        if id then
-          stock[id] = stock[id] or { 0, 0, 0, 0 }
-          stock[id][pool] = stock[id][pool] + (it.count or 1)
-        end
+  local function add(inv, lieu, pool)
+    for id, o in pairs(inv or {}) do
+      if o[lieu] > 0 then
+        stock[id] = stock[id] or { 0, 0, 0, 0 }
+        stock[id][pool] = stock[id][pool] + o[lieu]
       end
     end
   end
-  local me, inv = UnitGUID("player"), ns.inventaires()
-  if opts.bags then add(ns.mesSacs(), 1); add(inv[me] and inv[me].mail, 2) end
-  if opts.bank then add(inv[me] and inv[me].bank, 3) end
+  local me, inv = UnitGUID("player"), lib.Inventaire()
+  if opts.bags then add(inv, "sacs", 1); add(inv, "courrier", 2) end
+  if opts.bank then add(inv, "banque", 3) end
   if opts.alts then
-    for key, c in pairs(inv) do
-      if key ~= me then add(c.bags, 4); add(c.bank, 4); add(c.mail, 4) end
+    for _, p in ipairs(lib.Personnages()) do
+      if p.guid ~= me then
+        local autre = lib.Inventaire(p.guid)
+        add(autre, "sacs", 4); add(autre, "banque", 4); add(autre, "courrier", 4)
+      end
     end
   end
   return stock

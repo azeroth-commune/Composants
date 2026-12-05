@@ -11,6 +11,7 @@
 --   hors de la liste.
 local _, ns = ...
 
+local lib = AzerothCommune
 local db = function() return ns.db() end
 local surPassage -- la clé du projet de passage affiché (au lieu du projet de rang ComposantsDB.courant), ou nil
 
@@ -358,34 +359,22 @@ end
 
 -- Qui fabrique quoi. La liste des artisans est pour l'instant tes persos ; plus tard une guilde ou des amis
 -- (synchronisés quand ils sont connectés), sous la même forme : { key, name, ranks = { [métier] = niveau },
--- known = { [recette] = true } }. Ton perso connecté passe en premier.
+-- known = { [recette] = true } }. Ton perso connecté passe en premier, puis par nom (l'ordre de Personnages du socle) ; un
+-- perso sans métier relevé n'y est pas.
+-- Composants#54 remplacera cette liste par les questions du socle là où elle sert.
 function ns.crafters()
-  local list, me, byKey = {}, UnitGUID("player"), {}
-  local function entry(key) -- un perso peut avoir ses recettes relevées sans fiche (ou l'inverse)
-    if not byKey[key] then
-      byKey[key] = { key = key, name = ns.nomPerso(key), ranks = {}, known = {} } -- key : le GUID ; name : « Prénom Nom »
-      list[#list + 1] = byKey[key]
-    end
-    return byKey[key]
-  end
-  for key, c in pairs(ns.metiers()) do
-    local e = entry(key)
-    for _, p in pairs(c.professions or {}) do
-      if type(p) == "table" and p.name then e.ranks[p.name] = math.max(e.ranks[p.name] or 0, p.rank or 0) end
+  local list = {}
+  for _, p in ipairs(lib.Personnages()) do
+    local metiers = lib.Metiers(p.guid)
+    if metiers then
+      local e = { key = p.guid, name = p.nom or "?", ranks = {}, known = {} } -- key : le GUID ; name : « Prénom Nom »
+      for prof, m in pairs(metiers) do
+        e.ranks[prof] = m.rang or 0
+        for k in pairs(m.connues or {}) do e.known[k] = true end
+      end
+      list[#list + 1] = e
     end
   end
-  for key, metiers in pairs(ns.knownRecipes()) do
-    local e = entry(key)
-    for prof, p in pairs(metiers) do
-      e.ranks[prof] = math.max(e.ranks[prof] or 0, p.rank or 0)
-      for k in pairs(p.known or {}) do e.known[k] = true end
-    end
-  end
-  table.sort(list, function(a, b)
-    if (a.key == me) ~= (b.key == me) then return a.key == me end
-    if a.name ~= b.name then return a.name < b.name end -- par nom (la clé est un GUID)
-    return a.key < b.key
-  end)
   return list
 end
 

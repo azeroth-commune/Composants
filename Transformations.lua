@@ -28,8 +28,8 @@ end
 -- Les transformations que le personnage connecté connaît : { { cle, r } }, dans un ordre fixe.
 local function connues()
   local t, recettes = {}, ns.recipes()
-  for metier, p in pairs(ns.knownRecipes()[UnitGUID("player")] or {}) do
-    for cle in pairs(p.known or {}) do
+  for metier, m in pairs(lib.Metiers() or {}) do
+    for cle in pairs(m.connues or {}) do
       local r = recettes[cle]
       if r and r.output and r.reagents and enFamille(r, metier) then t[#t + 1] = { cle = cle, r = r } end
     end
@@ -83,10 +83,8 @@ function ns.calculTransformations()
 
   -- Les sacs : { [id] = nombre }.
   local reste = {}
-  for _, sac in pairs(ns.mesSacs() or {}) do
-    for _, it in ipairs(sac.items or {}) do
-      if it.id then reste[it.id] = (reste[it.id] or 0) + (it.count or 1) end
-    end
+  for id, o in pairs(lib.Inventaire()) do
+    if o.sacs > 0 then reste[id] = o.sacs end
   end
   -- Les matières : ce qui entre dans une transformation connue, sauf ce qu'un marchand vend (charbon, sel : jamais la
   -- matière d'une chaîne, seulement un ingrédient en plus) ; la meilleure au gain par unité d'abord.
