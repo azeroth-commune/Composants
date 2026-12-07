@@ -498,3 +498,71 @@ test("la Lettre du projet : le libellé du bouton d'action selon la situation, l
     if ComposantsFrame then ComposantsFrame:Hide() end
     if not ok then error(err, 0) end
 end)
+
+-- Le même objet a deux cases : une ligne fabrication déjà finie et un composant (Maîtrise : des rouleaux, puis des sacs en
+-- lin ; capture du 07/12). Seule la case à fabriquer avance, et sa barre ne dépasse jamais.
+test("un objet à deux cases : seule celle à fabriquer avance, la barre ne dépasse pas", function()
+    if not ProfessionsFrame then C_AddOns.LoadAddOn("Blizzard_Professions") end
+    local T, garde, sacs = C_TradeSkillUI, {}, { [2771] = 8 }
+    local faux = {
+        GetBaseProfessionInfo = function() return { professionName = "Minage", skillLevel = 1, maxSkillLevel = 75 } end,
+        IsTradeSkillLinked = function() return false end,
+        IsTradeSkillGuild = function() return false end,
+        IsNPCCrafting = function() return false end,
+        GetRecipeInfo = function(k) return { recipeID = k, learned = true } end,
+        GetCraftableCount = function(k) return k == 3304 and 8 or 0 end,
+        GetRecipeRequirements = function() return {} end,
+        CraftRecipe = function() end,
+    }
+    for n, fn in pairs(faux) do garde[n], T[n] = T[n], fn end
+    local G = { GetItemCount = C_Item.GetItemCount, unlearned = ComposantsDB.options.unlearned }
+    AC.remplir({ inventaires = { [UnitGUID("player")] = inventaire(sacs) }, metiers = { [UnitGUID("player")] = { Minage = { rang = 1, max = 75 } } } })
+    C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+    ComposantsDB.options.unlearned = true
+    local p = Composants.NouveauProjet({ name = "Deux cases" })
+    Composants.Tenir(p, "tenu par le test", { { recette = 3304, fois = 2 }, { recette = 2659, fois = 8 } })
+    Composants.Choix(p, 3576, "fabriquer")
+    local function cases()
+        local out = {}
+        local function chercher(f)
+            for _, c in ipairs({ f:GetChildren() }) do
+                if c.node and c.node.id == 3576 and c:IsShown() then out[c.node.kind] = c end
+                chercher(c)
+            end
+        end
+        chercher(ComposantsFrame)
+        return out
+    end
+    local ok, err = pcall(function()
+        Composants.Ouvrir(p.id)
+        ProfessionsFrame:Show()
+        for _, c in ipairs({ ComposantsFrame:GetChildren() }) do
+            if c:GetObjectType() == "Button" and ((c:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) == "Fabriquer" then c:Click() break end
+        end
+        p.faites = { [3304] = 2 } -- la ligne est finie ; il reste les 8 du bronze
+        FireEvent("TRADE_SKILL_SHOW")
+        ecouler(1)
+        local c = cases()
+        assertTrue(c.target ~= nil and c.item ~= nil, "les deux cases")
+        assertEquals(0, c.target.node.made)
+        ComposantsToutFabriquer:Click("RightButton")
+        for _ = 1, 6 do FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "fonte", 3304) end
+        ecouler(1)
+        c = cases()
+        assertTrue(ComposantsToutFabriquer:GetText():find(" 6/8…$") ~= nil, ComposantsToutFabriquer:GetText())
+        assertTrue(not c.target.cran:IsShown(), "la ligne finie n'avance pas")
+        assertTrue(not (c.target.contour and c.target.contour[1]:IsShown()), "ni cerclée")
+        assertTrue(c.item.contour[1]:IsShown(), "la case à fabriquer cerclée")
+        assertTrue(c.item.cran:IsShown(), "elle avance")
+        assertTrue(c.item.cran:GetRight() <= c.item.barBg:GetRight() + 0.5, "sans dépasser")
+        assertTrue(c.item.sub:GetText():find("reste ", 1, true) ~= nil, c.item.sub:GetText())
+    end)
+    FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "fonte", 3304)
+    for n in pairs(faux) do T[n] = garde[n] end
+    C_Item.GetItemCount, ComposantsDB.options.unlearned = G.GetItemCount, G.unlearned
+    Composants.Tenir(p, nil)
+    Composants.Supprimer(p.id)
+    ProfessionsFrame:Hide()
+    if ComposantsFrame then ComposantsFrame:Hide() end
+    if not ok then error(err, 0) end
+end)

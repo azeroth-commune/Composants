@@ -15,7 +15,7 @@ local _, ns = ...
 local function nom(id) return (ns.itemLabel(id):gsub("%[(.-)%]", "%1")) end
 
 -- Ce qu'il reste à fabriquer dans l'arbre d'un projet : { cle (la recette), recette, id (l'objet, nil pour un
--- enchantement), fois }, du bas vers le haut (une case vient après les cases fabriquées qu'il lui faut), en changeant de
+-- enchantement), case (la clé de sa case : un objet peut en avoir deux, une ligne et un composant), fois }, du bas vers le haut (une case vient après les cases fabriquées qu'il lui faut), en changeant de
 -- métier le moins possible : un métier fait d'affilée tout ce qui y est prêt (toutes les fontes, puis la Forge) ; au
 -- changement, celui dont la série le finit, sinon la plus longue.
 -- ponytail: glouton, pas le minimum exact de changements ; assez pour deux ou trois métiers.
@@ -23,7 +23,7 @@ local function aFabriquer(res)
   local out, de = {}, {}
   for i, n in ipairs(res.cases) do
     if n.made > 0 and type(n.recipeKey) == "number" then
-      local f = { cle = n.recipeKey, recette = n.recipe, id = n.id, fois = n.crafts, enfants = n.children }
+      local f = { cle = n.recipeKey, recette = n.recipe, id = n.id, case = n.key, fois = n.crafts, enfants = n.children }
       out[#out + 1], de[n] = f, f
     end
   end
@@ -151,7 +151,7 @@ function ns.prochaineDuProjet(p, metier)
   -- ponytail: pas pour un enchantement sans case (racine sans objet) ; il reste « Recette inconnue ».
   for _, n in ipairs(res.cases) do
     local patron = n.made > 0 and n.unknown and n.recipe and mien(n.recipe) and ns.patronEnSac(n.recipe)
-    if patron then return { etat = "apprendre", patron = patron, recette = n.recipe, id = n.id, p = p } end
+    if patron then return { etat = "apprendre", patron = patron, recette = n.recipe, id = n.id, case = n.key, p = p } end
   end
   local liste = aFabriquer(res)
   if metier then
@@ -299,7 +299,7 @@ function ns.resteEnCours(e)
   return math.max(0, e.n - e.fait - part) * e.cast, part * e.cast
 end
 
--- La fabrication lancée par le bouton d'action, nil une fois finie : { id, cle, n fabrications, per objets chacune, fait,
+-- La fabrication lancée par le bouton d'action, nil une fois finie : { p (le projet), case (sa clé), cle, n fabrications, per objets chacune, fait,
 -- cast (secondes, nil si inconnu) }.
 -- La case de son objet en dessine l'avancement (Fenetre.lua, sa barre).
 function ns.fabricationEnCours()
@@ -350,7 +350,7 @@ local function lancer(_, souris)
   end
   if encours or not (f and f.etat == "pret") then return end -- en cours, ou « Ouvre » (la macro s'en charge)
   local n = souris == "RightButton" and f.n or 1 -- clic : une ; clic droit : tout ce que les sacs permettent
-  encours = { cle = f.cle, id = f.id, nom = f.id and nom(f.id) or f.recette.name or "?",
+  encours = { cle = f.cle, p = f.p, case = f.case, nom = f.id and nom(f.id) or f.recette.name or "?",
     per = f.id and math.max(1, f.recette.made_min or 1) or 1, n = n, fait = 0, t = GetTime(), cast = f.recette.cast }
   C_TradeSkillUI.CraftRecipe(f.cle, n)
   C_Timer.After(3.5, ns.refreshCraftWindow)
@@ -407,7 +407,7 @@ local function cercler(c, k, a)
 end
 ns.cerclee = function() return cerclee end -- (lu par les tests)
 
--- Appelé à la fin de chaque dessin de l'arbre (Fenetre.lua) : carteDe(id) = la case affichée de cet objet. Seulement en
+-- Appelé à la fin de chaque dessin de l'arbre (Fenetre.lua) : carteDe(f) = la case affichée de cette fabrication. Seulement en
 -- phase Fabriquer (CONTEXT.md, Prochaine fabrication) : en Préparer on choisit encore ses cases, en Fini c'est « Clore ».
 function ns.rafraichirToutFabriquer(carteDe)
   if enCombat() then return end -- en combat : refait à la sortie (PLAYER_REGEN_ENABLED)
@@ -417,8 +417,7 @@ function ns.rafraichirToutFabriquer(carteDe)
   local f = enFabriquer and ns.prochaineDuProjet(p, ProfessionsFrame and ProfessionsFrame:IsShown() and metierOuvert() or nil) or nil
   if f then f.partie = parties[f.p] end -- pas « il détient déjà quelque chose » : son propre stock ne fait pas une lettre partie
   tfF = f
-  local id = encours and encours.id or f and f.id
-  local case = id and carteDe(id)
+  local case = carteDe(encours or f)
   if not (enFabriquer and fenetre and fenetre.action) then
     if tf then tf:Hide() end
     cercler(nil)

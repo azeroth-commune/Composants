@@ -381,7 +381,7 @@ end
 -- ponytail: figée au lancement, sinon le stock qui arrive dans les sacs et le compte des fabrications avanceraient deux fois.
 local function bar(c, n)
   local e = ns.fabricationEnCours and ns.fabricationEnCours()
-  e = e and e.id == n.id and e or nil
+  e = e and e.p == projet() and e.case == n.key and e or nil
   local fait = n.faites or 0 -- une ligne fabrication : ce qui est déjà fabriqué, en vert (toute verte une fois finie)
   local parts = { n.have[1] + fait, n.have[2], n.have[3], n.have[4], n.made, n.need, n.apport, n.qty + fait }
   if e then e.barre = e.barre or parts; parts = e.barre end
@@ -406,7 +406,7 @@ local function bar(c, n)
   end
   -- Les crans : séparations sur la part « à fabriquer », le remplissage par-dessus.
   local k = e and qty > 0 and ns.crans(e.n) or 0
-  local cw = e and qty > 0 and wmax * e.per / qty or 0 -- un cran : les objets d'une fabrication
+  local cw = e and qty > 0 and wmax * math.min(e.per, parts[5] / e.n) / qty or 0 -- un cran : les objets d'une fabrication, sans dépasser la part « à fabriquer »
   c.cranW = e and cw * e.n or nil
   c.seps = c.seps or {}
   for i = 1, math.max(k - 1, #c.seps) do
@@ -585,8 +585,9 @@ local function refresh()
   for _, grp in ipairs(g.groups or {}) do if confies[grp.key] and grp.case then caseDuBloc[grp.case] = grp end end
   for i, n in ipairs(g.nodes) do if caseDuBloc[n] then cards[i]:Hide() end end
   -- En Fabriquer, le bouton d'action en bas nomme la prochaine fabrication, sa case cerclée (Fabriquer.lua).
-  local function carteDe(id)
-    for i = 1, #g.nodes do if cards[i].node.id == id then return cards[i] end end
+  local function carteDe(f) -- f : une fabrication (prochaine ou en cours), son projet et la clé de sa case
+    if not (f and f.case and f.p == p) then return end
+    for i = 1, #g.nodes do if cards[i].node.key == f.case then return cards[i] end end
   end
   ns.rafraichirToutFabriquer(carteDe)
 
@@ -637,7 +638,7 @@ local function refresh()
   for i = usedZones + 1, #zonesCase do zonesCase[i]:Hide() end
   -- Une fabrication en cours dont la case est dessinée : son compte à rebours, tout de suite puis chaque seconde (tic).
   local e = ns.fabricationEnCours()
-  local ce = e and e.id and #roots > 0 and carteDe(e.id)
+  local ce = #roots > 0 and carteDe(e)
   vif = ce and ce:IsShown() and { case = ce, bloc = boxOf[ce.node.band] } or nil
   tic()
   if #roots > 0 then -- un « Étage » que la ligne du projet recouvrirait est sauté (la case de l'étape dit déjà où l'on est)
