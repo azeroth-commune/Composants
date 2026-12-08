@@ -1224,6 +1224,32 @@ do
   GetTime, UnitCastingInfo = gt, nil
   C_TradeSkillUI, C_Item.GetItemCount = nil, function() return 0 end
 end
+-- Dans un métier, la recette qui devient grise le plus tôt d'abord, quel que soit l'ordre des lignes ; ses composants avant elle.
+do
+  local TARD, TOT, PIECE, MAT = 99201, 99202, 99203, 2318
+  local CUIR = "Travail du cuir"
+  local sacs = { [MAT] = 50 }
+  local function poser()
+    donnees({ hv = { [MAT] = { tiers = { { price = 10, qty = 999 } } } }, sacs = sacs,
+      recettes = {
+        [99211] = { name = "Tard", output = TARD, profession = CUIR, grey = 125, reagents = { { id = MAT, qty = 2 } } },
+        [99212] = { name = "Tôt", output = TOT, profession = CUIR, grey = 100, reagents = { { id = PIECE, qty = 1 } } },
+        [99213] = { name = "Pièce", output = PIECE, profession = CUIR, grey = 200, reagents = { { id = MAT, qty = 1 } } } },
+      metiers = { [MOI] = { [CUIR] = { rang = 80, connues = ens({ 99211, 99212, 99213 }) } } } })
+  end
+  local getItemCount = C_Item.GetItemCount
+  C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+  poser()
+  local p = Composants.NouveauProjet({ name = "Gris", lines = { { recette = 99211, fois = 3 }, { recette = 99212, fois = 2 } } })
+  local f = ns.prochaineDuProjet(p, nil)
+  assert(f.cle == 99213, "la pièce de la plus pressée d'abord : " .. f.cle)
+  sacs = { [MAT] = 50, [PIECE] = 2 }
+  poser()
+  f = ns.prochaineDuProjet(p, nil)
+  assert(f.cle == 99212, "la première à devenir grise d'abord : " .. f.cle)
+  Composants.Supprimer(p.id)
+  C_Item.GetItemCount = getItemCount
+end
 print("Composants : la prochaine fabrication du projet affiché, le bouton d'action OK")
 
 -- Changer de métier le moins possible : une Gourde (Forge) qui demande une boucle en fer (Forge, des barres de fer) et des

@@ -17,7 +17,9 @@ local function nom(id) return (ns.itemLabel(id):gsub("%[(.-)%]", "%1")) end
 -- Ce qu'il reste à fabriquer dans l'arbre d'un projet : { cle (la recette), recette, id (l'objet, nil pour un
 -- enchantement), case (la clé de sa case : un objet peut en avoir deux, une ligne et un composant), fois }, du bas vers le haut (une case vient après les cases fabriquées qu'il lui faut), en changeant de
 -- métier le moins possible : un métier fait d'affilée tout ce qui y est prêt (toutes les fontes, puis la Forge) ; au
--- changement, celui dont la série le finit, sinon la plus longue.
+-- changement, celui dont la série le finit, sinon la plus longue. Dans un métier, ce qui est prêt et devient gris le plus tôt
+-- d'abord : chaque recette donne ses points tant qu'elle en donne, comme dans la route de Maîtrise ; un
+-- composant prend le gris de ce qu'il sert, s'il vient plus tôt.
 -- ponytail: glouton, pas le minimum exact de changements ; assez pour deux ou trois métiers.
 local function aFabriquer(res)
   local out, de = {}, {}
@@ -34,6 +36,21 @@ local function aFabriquer(res)
       out[#out + 1] = { cle = r.recipeKey, recette = r.recipe, fois = r.crafts, enfants = enfants }
     end
   end
+  for i, f in ipairs(out) do f.rang, f.gris = i, f.recette.grey or math.huge end
+  local change = true
+  while change do -- finit : un gris ne fait que baisser, vers l'un de ceux de la liste
+    change = false
+    for _, f in ipairs(out) do
+      for _, c in ipairs(f.enfants) do
+        local g = de[c]
+        if g and g.gris > f.gris then g.gris, change = f.gris, true end
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.gris ~= b.gris then return a.gris < b.gris end
+    return a.rang < b.rang
+  end)
   local fait, ordre = {}, {}
   local function prete(f, pris)
     for _, c in ipairs(f.enfants) do
@@ -42,13 +59,14 @@ local function aFabriquer(res)
     end
     return true
   end
-  local function serie(m) -- ce qu'on fait d'affilée dans le métier m, dans l'ordre de l'arbre
+  local function serie(m) -- ce qu'on fait d'affilée dans le métier m : à chaque fois, la première prête de out
     local pris, s, ajout = {}, {}, true
     while ajout do
       ajout = false
       for _, f in ipairs(out) do
         if not fait[f] and not pris[f] and f.recette.profession == m and prete(f, pris) then
           pris[f], s[#s + 1], ajout = true, f, true
+          break
         end
       end
     end
@@ -72,7 +90,7 @@ local function aFabriquer(res)
     end
     for _, f in ipairs(meilleure) do fait[f], ordre[#ordre + 1] = true, f end
   end
-  for _, f in ipairs(ordre) do f.enfants = nil end
+  for _, f in ipairs(ordre) do f.enfants, f.rang, f.gris = nil, nil, nil end
   return ordre
 end
 
