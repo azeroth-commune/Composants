@@ -35,22 +35,35 @@ local function avant(a, b)
   return a.key < b.key
 end
 
-local function recipesByOutput(all, known)
+local function memesCles(a, b)
+  for k in pairs(a) do if not b[k] then return false end end
+  for k in pairs(b) do if not a[k] then return false end end
+  return true
+end
+
+-- Les recettes par objet fabriqué, gardées d'un calcul à l'autre (#52 : refaites à chaque ligne, elles prenaient les trois quarts
+-- du temps) tant que la base du socle est la même table (il en rend une neuve à chaque relevé qui la change) et que mes
+-- personnages connaissent les mêmes recettes. index = { base, known, by, boucle = { [recettes pas apprises permises] = memo } }.
+local index
+local function recipesByOutput(known)
+  local base = AzerothCommune.BaseDesRecettes() -- nil : vide
+  if index and base and index.base == base and memesCles(index.known, known) then return index end
   local by = {}
-  for key, r in pairs(ns.recipes()) do
-    if r.output and r.reagents and #r.reagents > 0 and (all or known[key]) then
+  for key, r in pairs(base or {}) do
+    if r.output and r.reagents and #r.reagents > 0 then
       by[r.output] = by[r.output] or {}
       table.insert(by[r.output], { key = key, r = r, known = known[key] })
     end
   end
   for _, recs in pairs(by) do table.sort(recs, avant) end
-  return by
+  index = { base = base, known = known, by = by, boucle = { [true] = {}, [false] = {} } }
+  return index
 end
 
 -- Une recette est en boucle quand elle fabrique l'objet d'une case à partir d'un objet que cette case sert elle-même à
 -- fabriquer, directement ou non, par les recettes que le calcul peut prendre (Vie → Terre quand Terre → Vie existe ; le
 -- tour Air → Feu → Terre → Eau → Air) : la décomposer ne ferait que racheter plus bas ce qu'on fabrique. Elle n'est
--- reprise que sur un choix de case « décomposer ». Mémorisé le temps d'un calcul (ctx.boucle).
+-- reprise que sur un choix de case « décomposer ». Mémorisé avec les recettes (ctx.boucle, recipesByOutput).
 local function enBoucle(ctx, rec, id)
   ctx.boucle = ctx.boucle or {}
   if ctx.boucle[rec] == nil then
@@ -224,7 +237,8 @@ end
 -- est renvoyé pour la suivante.
 function ns.craftPlan(l, opts, stock, apports, choix)
   local known = knownRecipes()
-  local ctx = { by = recipesByOutput(true, known), known = known, unlearned = opts.unlearned, stock = stock or buildStock(opts),
+  local ix = recipesByOutput(known)
+  local ctx = { by = ix.by, boucle = ix.boucle[opts.unlearned and true or false], known = known, unlearned = opts.unlearned, stock = stock or buildStock(opts),
     force = choix, apports = apports }
   local node = l.recette and fabrication(l.recette, l.fois, ctx) or plan(l.id, l.qty, ctx, 0, {})
   return node, ctx.stock

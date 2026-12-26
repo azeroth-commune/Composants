@@ -1693,6 +1693,26 @@ for f in TOC:gmatch("([%w_]+)%.lua") do
   local code = io.open("Composants/" .. f .. ".lua"):read("*a"):gsub("%-%-[^\n]*", "")
   assert(not code:find("Handshake", 1, true) and not code:lower():find("contrat", 1, true), f .. ".lua parle de Handshake ou de contrats")
 end
+-- L'index des recettes (#52) : gardé d'un calcul à l'autre, refait dès que mes recettes connues ou la base changent.
+do
+  local base = { [5] = { name = "Fonte du cuivre", output = 2840, reagents = { { id = 2770, qty = 1 } } } }
+  donnees({ recettes = base, metiers = {} })
+  local tris, tri, connues = 0, table.sort, ns.connuesDe
+  table.sort = function(t, f) if t[1] and type(t[1]) == "table" and t[1].r then tris = tris + 1 end return tri(t, f) end -- (seulement les tris de recettes)
+  local apprise = false
+  ns.connuesDe = function() return apprise and { [5] = true } or {} end
+  local function calcul() tris = 0 return (ns.craftPlan({ id = 2840, qty = 1 }, {}, {})) end
+  assert(calcul().how == nil and tris > 0, "pas apprise : pas fabriquée")
+  assert(calcul().how == nil and tris == 0, "rien n'a changé : l'index resservi")
+  apprise = true
+  assert(calcul().how == "fabriquer" and tris > 0, "recette apprise : l'index refait")
+  assert(calcul().how == "fabriquer" and tris == 0)
+  donnees({ recettes = { [7] = { name = "Autre", output = 2841, reagents = { { id = 2770, qty = 1 } } } }, metiers = {} })
+  assert(calcul().how == nil, "autre base : l'index refait")
+  table.sort, ns.connuesDe = tri, connues
+end
+print("Composants : index des recettes gardé OK")
+
 -- ComposantsDB : réglages par défaut, des projets, rien de relevé.
 local d = ns.db()
 assert(d.options.bags and d.options.bank and not d.options.alts and not d.options.unlearned and #d.projets > 0, "réglages par défaut")
