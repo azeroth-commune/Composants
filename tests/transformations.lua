@@ -47,9 +47,9 @@ test("l'entrée Transformations : sous le Brouillon, ce qu'elle rapporte ; ouver
         -- Toujours là, sous le Brouillon, avec ce qu'elle rapporte.
         local e = entrees()
         assertEquals("Brouillon", e[1].nom:GetText(), "le Brouillon en tête")
-        local libelle = e[2].nom:GetText() or ""
-        assertTrue(libelle:find("^Transformations · ") ~= nil and libelle:find("+", 1, true) ~= nil, "ce qu'elle rapporte : " .. libelle)
-        assertEquals("1 ligne", e[2].phase:GetText())
+        assertEquals("Transformations", e[2].nom:GetText())
+        local libelle = e[2].phase:GetText() or ""
+        assertTrue(libelle:find("+", 1, true) ~= nil and libelle:find(" · 1 ligne$") ~= nil, "ce qu'elle rapporte : " .. libelle)
         -- Ouverte : une Fabrication « Fonte du fer ×58 », en Préparer.
         ouvrir("Transformations")
         assertTrue(affiche("Transformations"), "la fenêtre sur l'entrée")
@@ -76,12 +76,11 @@ test("l'entrée Transformations : sous le Brouillon, ce qu'elle rapporte ; ouver
         assertEquals(0, #t.lines, "une entrée vide la remplace")
         assertEquals(1, #ComposantsDB.brouillon.lines, "le Brouillon pas touché")
         assertEquals(2841, ComposantsDB.brouillon.lines[1].id)
-        -- Les sacs vidés : « Transformations · rien », grisé.
+        -- Les sacs vidés : « vide », grisé.
         poser({})
         Composants.Ouvrir(lance.id)
         if not ComposantsFrame:IsShown() then ComposantsBesoinsFrame:Hide(); ouvrir("Brouillon") end
-        libelle = colonne("Transformations").nom:GetText()
-        assertEquals("Transformations · rien", libelle)
+        assertEquals("vide", colonne("Transformations").phase:GetText())
         assertEquals(CarnetMentionPetite, colonne("Transformations").nom:GetFontObject(), "effacé : en mention")
     end)
     if lance and Composants.Projet(lance.id) then Composants.Supprimer(lance.id) end

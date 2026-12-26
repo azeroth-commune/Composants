@@ -466,9 +466,10 @@ function ns.texteTemps(t, ecoule)
   return t.tempsIncomplet and "temps inconnu" or nil
 end
 
-local function header(i, x, text)
-  local h = headers[i] or lib.Texte(arbre.toile, "CarnetSousTitre")
+local function header(i, x, text, police)
+  local h = headers[i] or lib.Texte(arbre.toile)
   headers[i] = h
+  h:SetFontObject(police or "CarnetTexte")
   h:ClearAllPoints()
   h:SetPoint("TOPLEFT", arbre.toile, "TOPLEFT", MARGIN + x, 0)
   h:SetText(text)
@@ -512,6 +513,7 @@ local function remplirCase(n, c)
   local sign = lectureSeule() and "" or (n.made > 0 and "–") or (t and "+") or ""
   c.toggle:SetText(sign)
   c:Choisie(n.choix)
+  ns.entourer(c)
   bar(c, n)
   return c
 end
@@ -534,8 +536,8 @@ local function refresh()
   if #roots == 0 then
     local vide = { brouillon = "Brouillon vide : Ctrl+clic droit sur un objet n'importe où l'y met ; Lancer en fait un projet.",
       transformations = "Rien de rentable à transformer dans tes sacs (tes recettes, le dernier cours de l'HV)." }
-    header(1, 0, vide[ns.estPassage(projet())] and "|cff999999" .. vide[ns.estPassage(projet())] .. "|r"
-      or "|cff999999Cherche un objet (ou dépose-le sur la recherche) ; Ctrl+clic droit sur un objet le met au Brouillon.|r")
+    header(1, 0, vide[ns.estPassage(projet())]
+      or "Cherche un objet (ou dépose-le sur la recherche) ; Ctrl+clic droit sur un objet le met au Brouillon.", "CarnetMentionPetite")
   else
     local o = projet()
     local cost = (total == 0 and not incomplete) and "rien à acheter" or (ns.moneyShort(total) .. (incomplete and " |cffe64d4d+ ?|r" or ""))
@@ -742,9 +744,9 @@ local function colonne(parent)
   col:SetWidth(COL_W)
   local sc = lib.Defilement(col)
   sc:SetPoint("TOPLEFT", 4, 0)
-  sc:SetPoint("BOTTOMRIGHT", -20, 0)
+  sc:SetPoint("BOTTOMRIGHT", -18, 0)
   local liste = CreateFrame("Frame", nil, sc)
-  liste:SetSize(COL_W - 28, 1)
+  liste:SetSize(COL_W - 24, 1)
   sc:SetScrollChild(liste)
   local nomB = lib.Champ(liste)
   nomB:SetHeight(20)
@@ -784,13 +786,13 @@ local function colonne(parent)
   local entrees = {}
   local function entree(i)
     local b = lib.Carte(liste, { genre = "Button" }) -- son liseré dit sa phase ; celui affiché est choisi
-    b:SetSize(COL_W - 32, ENTREE_H - 6)
+    b:SetSize(COL_W - 27, ENTREE_H - 6)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b.nom = lib.Texte(b, "CarnetPetit")
-    b.nom:SetPoint("TOPLEFT", 12, -6); b.nom:SetPoint("RIGHT", -6, 0)
+    b.nom:SetPoint("TOPLEFT", 10, -6); b.nom:SetPoint("RIGHT", -3, 0)
     b.nom:SetJustifyH("LEFT"); b.nom:SetWordWrap(false)
     b.phase = lib.Texte(b, "CarnetMentionPetite")
-    b.phase:SetPoint("TOPLEFT", 12, -20); b.phase:SetPoint("RIGHT", -6, 0)
+    b.phase:SetPoint("TOPLEFT", 10, -20); b.phase:SetPoint("RIGHT", -3, 0)
     b.phase:SetJustifyH("LEFT")
     b:SetScript("OnClick", function(self, souris)
       if souris == "RightButton" then return menu(self) end
@@ -826,15 +828,15 @@ local function colonne(parent)
       b.nom:SetFontObject(passage and "CarnetEtiquette" or "CarnetPetit")
       b.nom:SetJustifyH("LEFT") -- (SetFontObject le remet au centre)
       b.nom:SetText(p.name or "?")
-      local n = #p.lines
+      local n, gain = #p.lines, nil
       if passage == "transformations" then -- ce qu'elle rapporte, d'après les sacs et l'HV de maintenant (pas ses lignes d'avant)
         local c = ns.calculTransformations()
         n = #c.lignes
+        gain = n > 0 and ns.moneySigned(c.gain) .. " · " or nil
         b.nom:SetFontObject(n > 0 and "CarnetEtiquette" or "CarnetMentionPetite")
         b.nom:SetJustifyH("LEFT")
-        b.nom:SetText(p.name .. " · " .. (n > 0 and ns.moneySigned(c.gain) or "rien"))
       end
-      b.phase:SetText(passage and (n == 0 and "vide" or (n .. (n > 1 and " lignes" or " ligne"))) or PHASE_NOM[ns.phase(p)])
+      b.phase:SetText(passage and (n == 0 and "vide" or ((gain or "") .. n .. (n > 1 and " lignes" or " ligne"))) or PHASE_NOM[ns.phase(p)])
       b:Lisere(p == cur and "prune" or passage and "trait" or PHASE_COULEUR[ns.phase(p)])
       b:Choisie(p == cur)
       b:Show()

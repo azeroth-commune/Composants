@@ -1,5 +1,5 @@
 -- Composants, la prochaine fabrication du projet affiché (CONTEXT.md) : en phase Fabriquer, le seul bouton d'action de la
--- grande vue, en bas, la nomme (« Silex à aiguiser ×7 ») et sa case est cerclée d'or dans l'arbre. Clic = une
+-- grande vue, en bas, la nomme (« Silex à aiguiser ×7 ») et sa case est cerclée d'ambre dans l'arbre. Clic = une
 -- fabrication, clic droit = tout ce que les sacs permettent (le jeu enchaîne lui-même, comme son « Créer tout ») ; sans la
 -- fenêtre du bon métier, « Ouvre Forge » (un bouton sécurisé dont la macro lance le métier). Le compte avance comme dans
 -- l'arbre : l'objet fabriqué arrive dans les sacs et l'arbre le déduit. C'est le seul endroit où l'on fabrique (plus de
@@ -267,7 +267,7 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- Le bouton d'action en Fabriquer (frame.action de Fenetre.lua, en bas de la grande vue) : guider sans réfléchir, quoi
--- fabriquer, combien, dans quelle fenêtre ; la case de la prochaine fabrication cerclée d'or. Pendant une
+-- fabriquer, combien, dans quelle fenêtre ; la case de la prochaine fabrication cerclée d'ambre. Pendant une
 -- fabrication, le bouton compte (« Barre de bronze 2/4… », grisé) et ne prend pas de second clic, la barre de la case
 -- avance cran par cran (Fenetre.lua) ; finie, il passe tout seul à la suivante. La fenêtre du métier fermée :
 -- « Ouvre <métier> », car l'ouvrir est une action protégée (CastSpell) : c'est un bouton sécurisé dont la macro lance le
@@ -409,13 +409,22 @@ end
 
 -- La case de la prochaine fabrication, en ambre (seulement cerclée de taupe si rien n'est possible) ; une seule à la fois.
 local cerclee
+-- Aussi après remplirCase (Fenetre.lua), qui remet la case à neuf : en combat, rien ne la cerclerait à nouveau.
+function ns.entourer(c)
+  if not c.cerclee then return end
+  c:Fond(c.cerclee == "ambre" and "ambre_pale" or "carte")
+  c:Bord(c.cerclee)
+end
 local function cercler(c, possible)
-  if cerclee and cerclee ~= c then cerclee.cerclee = nil; cerclee:Fond("carte"); cerclee:Bord("trait") end
+  if cerclee and cerclee ~= c then
+    cerclee.cerclee = nil
+    cerclee:Fond("carte")
+    cerclee:Choisie(cerclee.choisie) -- son bord à elle
+  end
   cerclee = c
   if not c then return end
   c.cerclee = possible and "ambre" or "taupe"
-  c:Fond(possible and "ambre_pale" or "carte")
-  c:Bord(c.cerclee)
+  ns.entourer(c)
 end
 ns.cerclee = function() return cerclee end -- (lu par les tests)
 

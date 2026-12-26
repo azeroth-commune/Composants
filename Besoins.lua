@@ -174,7 +174,6 @@ end
 local W, ROW = 420, 28 -- 420 : la place de la bascule « Achat » / « Récolte »
 local H = 320 -- taille de départ et minimum : l'en-tête et une huitaine de lignes ; plus, la liste défile, ou on agrandit
 local LARGE = W - 50 -- largeur d'une ligne à la taille de départ, la barre de défilement à droite
--- sacs, courrier (le vert des sacs éclairci de moitié), banque, autres persos
 local READY = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14|t"
 local frame, rows, used = nil, {}, 0
 
@@ -294,7 +293,7 @@ local function bascule(recolte)
   r.text:SetPoint("RIGHT", -170, 0)
 end
 
-local function title(text)
+local function title(text, police)
   used = used + 1
   local r = rows[used] or newRow()
   rows[used] = r
@@ -303,7 +302,7 @@ local function title(text)
   r:SetWidth(frame.large)
   r.icon:Hide(); r.bg:Hide()
   for i = 1, 5 do r.seg[i]:Hide() end
-  r.text:SetFontObject("CarnetSousTitre")
+  r.text:SetFontObject(police or "CarnetSousTitre")
   r.text:SetJustifyH("LEFT") -- (SetFontObject le remet au centre)
   r.text:SetText(text)
   r.count:SetText("")
@@ -336,7 +335,7 @@ function ns.refreshNeeds()
   -- Une ligne prend la largeur du défilement : agrandie, la fenêtre élargit les noms et les barres.
   frame.large = math.max(LARGE, math.floor(frame.scroll:GetWidth() - 14))
   frame.contenu:SetWidth(frame.large + 14)
-  frame.title:SetText("Besoins · " .. (p.name or "?"))
+  frame.title:SetText(p.name or "?") -- (le fil dit « Réunir »)
   frame.syncFil()
 
   title("Dans tes sacs")
@@ -362,7 +361,7 @@ function ns.refreshNeeds()
       ns.COULEURS_STOCK[recolte and "apport" or r.unpriced and "none" or "buy"])
     if manque then bascule(recolte) end
   end
-  if #list == 0 then title("|cff999999Rien à réunir : tout se fabriquera avec ce que tu as.|r") end
+  if #list == 0 then title("Rien à réunir : tu as tout ce qu'il faut.", "CarnetMention") end
   -- L'emplacement des Besoins : une zone de la largeur d'une ligne, sous elles ; le fournisseur y dessine et rend la hauteur.
   frame.zone:ClearAllPoints()
   frame.zone:SetPoint("TOPLEFT", 14, -(frame.y + 6))
@@ -400,7 +399,7 @@ function ns.refreshNeeds()
 end
 
 local function build()
-  -- Redimensionnable (le socle retient place et taille) ; le titre du gabarit dit « Besoins · <projet> ». À côté, pas
+  -- Redimensionnable (le socle retient place et taille) ; le titre dit le projet. À côté, pas
   -- par-dessus la fenêtre des projets, tant que le joueur ne l'a pas placée.
   frame = ns.newWindow("ComposantsBesoinsFrame", "Besoins", W, H, { place = { "TOPRIGHT", UIParent, "TOPRIGHT", -60, -160 } })
   frame.large = LARGE

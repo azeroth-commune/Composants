@@ -62,7 +62,19 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         return b:GetParent() == ComposantsFrame and b:GetBottom() - ComposantsFrame:GetBottom() < 20
             and ComposantsFrame:GetRight() - b:GetRight() < 40
     end
-    local function cerclee(c) return c.cerclee ~= nil end
+    -- Le bord que le joueur voit, pas un champ : ambre (à faire maintenant) ou taupe (rien de possible).
+    local function cerclee(c)
+        for _, r in ipairs({ c:GetRegions() }) do
+            if r:GetObjectType() == "Texture" and r:GetDrawLayer() == "BORDER" and tostring(r:GetTexture()):find("bord9", 1, true) then
+                local vu = { r:GetVertexColor() }
+                for _, nom in ipairs({ "ambre", "taupe" }) do
+                    local v = { AzerothCommune.Couleur(nom) }
+                    if math.abs(vu[1] - v[1]) + math.abs(vu[2] - v[2]) + math.abs(vu[3] - v[3]) < 0.02 then return true end
+                end
+            end
+        end
+        return false
+    end
     local function ligne(content, motif)
         for _, r in ipairs({ content:GetRegions() }) do
             if r.GetText and r:IsShown() and (r:GetText() or ""):find(motif) then return r end

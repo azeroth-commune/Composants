@@ -27,7 +27,7 @@ Une recette qui change une matière de récolte en matière d'artisanat : les fo
 _Avoid_: transfo (à l'écrit), raffinage, conversion
 
 **Transformations** (l'entrée):
-Le second projet de passage, unique et toujours là, sous le Brouillon dans la colonne des projets, qui porte ce qu'il rapporte (« Transformations · +3 po 12 ») : en Préparer, une Fabrication par transformation rentable des matières des sacs, avec les recettes que le personnage connaît, recalculée à chaque ouverture (une ligne retirée revient). Rentable : vendre le bout de la chaîne (minerai → barre → bronze) rapporte plus que vendre la matière telle quelle, ingrédients en plus comptés au prix d'achat ; sans prix, rien. Lancer en fait un vrai projet et une entrée vide le remplace, comme le Brouillon.
+Le second projet de passage, unique et toujours là, sous le Brouillon dans la colonne des projets, qui porte ce qu'il rapporte (« +3 po 12 · 2 lignes ») : en Préparer, une Fabrication par transformation rentable des matières des sacs, avec les recettes que le personnage connaît, recalculée à chaque ouverture (une ligne retirée revient). Rentable : vendre le bout de la chaîne (minerai → barre → bronze) rapporte plus que vendre la matière telle quelle, ingrédients en plus comptés au prix d'achat ; sans prix, rien. Lancer en fait un vrai projet et une entrée vide le remplace, comme le Brouillon.
 _Avoid_: projet de transfo, suggestions
 
 **Prochaine fabrication** (d'un projet):
@@ -37,7 +37,7 @@ plus tôt (le moins de points encore à donner), la première fabrication que le
 celles du métier dont la fenêtre est ouverte d'abord, faite d'un coup dans la fenêtre de son métier. Avant tout, une recette
 pas apprise dont le patron est dans les sacs : « Apprendre : <recette> », le bouton utilise le patron (elle ne retient donc
 pas en Réunir). En phase Fabriquer, elle
-est cerclée d'or dans l'arbre et nommée par le seul bouton d'action, en bas (« Silex à aiguiser ×7 ») : clic = une, clic
+est cerclée d'ambre dans l'arbre et nommée par le seul bouton d'action, en bas (« Silex à aiguiser ×7 ») : clic = une, clic
 droit = tout ce que les sacs permettent, puis on passe à la suivante ; sans la fenêtre du bon métier, le bouton le dit
 (« Ouvre Forge »). C'est le seul endroit où l'on fabrique (plus de bouton sous la fenêtre de métier ni de panneau de Maîtrise).
 Jamais deux recettes sur un clic.
