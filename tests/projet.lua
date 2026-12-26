@@ -63,14 +63,14 @@ local function affiche(nom) return ComposantsFrame.title:GetText() == nom end --
 -- Les cases dessinées : une par objet (c.node).
 local function cases() return tous(ComposantsFrame, function(c) return c.node ~= nil and c:IsShown() end) end
 local function projet() return ComposantsDB.projets[ComposantsDB.courant] end
--- Un bouton du fil « Préparer › Réunir › Fabriquer » d'une vue (son texte sans couleur), et la phase en cours qui s'y lit.
+-- Un bouton du fil « Préparer › Réunir › Fabriquer » d'une vue, et la phase en cours qui s'y lit.
 local function fil(f, nom)
     return tous(f, function(c)
-        return c:GetObjectType() == "Button" and c:IsVisible() and ((c:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) == nom
+        return c:GetObjectType() == "Button" and c:IsVisible() and c:GetText() == nom
     end)[1]
 end
 -- La phase en cours : son bouton non cliquable, comme l'onglet choisi du jeu (bug du 25/11 : les couleurs ne se lisaient pas).
-local function enCours(b) return not b:IsEnabled() and (b:GetText() or ""):find("|cffffd100", 1, true) ~= nil end -- doré
+local function enCours(b) return not b:IsEnabled() and b.actif == true end -- plein
 -- « › Fini » au bout du fil d'une vue, visible seulement en Fini.
 local function filFini(f)
     for _, r in ipairs({ f:GetRegions() }) do
@@ -445,7 +445,7 @@ test("la colonne : le Brouillon et les projets avec leur phase ; clic ouvre, cli
         assertTrue(rang["Colonne A"] and rang["Colonne B"] and rang["Colonne A"] < rang["Colonne B"], "les projets dans leur ordre")
         assertEquals("Fabriquer", colonne("Colonne A").phase:GetText())
         assertEquals("Préparer", colonne("Colonne B").phase:GetText())
-        assertTrue(colonne("Colonne B").trait:IsShown() and not colonne("Colonne A").trait:IsShown(), "celui affiché se voit")
+        assertTrue(colonne("Colonne B").choisie and not colonne("Colonne A").choisie, "celui affiché se voit")
         -- Clic : la vue de sa phase.
         ouvrir("Colonne A")
         assertEquals(a, projet())

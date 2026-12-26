@@ -82,8 +82,7 @@ test("l'entrée Transformations : sous le Brouillon, ce qu'elle rapporte ; ouver
         if not ComposantsFrame:IsShown() then ComposantsBesoinsFrame:Hide(); ouvrir("Brouillon") end
         libelle = colonne("Transformations").nom:GetText()
         assertEquals("Transformations · rien", libelle)
-        local r, g, b = colonne("Transformations").nom:GetTextColor()
-        assertTrue(math.abs(r - g) < 0.05 and math.abs(g - b) < 0.05, "grisé")
+        assertEquals(CarnetMentionPetite, colonne("Transformations").nom:GetFontObject(), "effacé : en mention")
     end)
     if lance and Composants.Projet(lance.id) then Composants.Supprimer(lance.id) end
     ComposantsFrame:Hide()

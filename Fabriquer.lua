@@ -10,6 +10,7 @@
 -- permettent), GetRecipeInfo(...).learned, GetRecipeRequirements (outils, forge) ; le métier ouvert :
 -- GetBaseProfessionInfo().professionName, comme le relevé du socle (AzerothCommune.lua:264).
 local _, ns = ...
+local lib = AzerothCommune
 
 -- Le nom d'un objet sur un bouton : le lien du jeu (sa couleur), sans les crochets.
 local function nom(id) return (ns.itemLabel(id):gsub("%[(.-)%]", "%1")) end
@@ -376,7 +377,8 @@ local function lancer(_, souris)
 end
 
 local function construireTout(parent) -- hors combat seulement : un bouton sécurisé ne se crée ni ne s'ancre en combat
-  tf = CreateFrame("Button", "ComposantsToutFabriquer", parent, "SecureActionButtonTemplate, UIPanelButtonTemplate")
+  tf = lib.Bouton(parent, "ComposantsToutFabriquer", "SecureActionButtonTemplate")
+  tf:Principal()
   local t = tf:GetFontString()
   t:ClearAllPoints(); t:SetPoint("LEFT", 8, 0); t:SetPoint("RIGHT", -8, 0); t:SetWordWrap(false)
   -- les deux sens, selon ActionButtonUseKeyDown ; lancer ne part qu'une fois (encours)
@@ -405,23 +407,15 @@ local function construireTout(parent) -- hors combat seulement : un bouton sécu
   tf:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
--- Le cercle doré sur la case de la prochaine fabrication (gris si rien n'est possible) : ses textures à elle, dans le
--- dessin ; une seule case cerclée à la fois.
+-- La case de la prochaine fabrication, en ambre (seulement cerclée de taupe si rien n'est possible) ; une seule à la fois.
 local cerclee
-local function cercler(c, k, a)
-  if cerclee and cerclee ~= c then for i = 1, 4 do cerclee.contour[i]:Hide() end end
+local function cercler(c, possible)
+  if cerclee and cerclee ~= c then cerclee.cerclee = nil; cerclee:Fond("carte"); cerclee:Bord("trait") end
   cerclee = c
   if not c then return end
-  if not c.contour then
-    c.contour = {}
-    for i = 1, 4 do c.contour[i] = c:CreateTexture(nil, "OVERLAY", nil, 7) end
-  end
-  local b = c.contour
-  for i = 1, 4 do b[i]:ClearAllPoints(); b[i]:SetColorTexture(k[1], k[2], k[3], a); b[i]:Show() end
-  b[1]:SetPoint("TOPLEFT", c, 0, 0); b[1]:SetPoint("TOPRIGHT", c, 0, 0); b[1]:SetHeight(2)
-  b[2]:SetPoint("BOTTOMLEFT", c, 0, 0); b[2]:SetPoint("BOTTOMRIGHT", c, 0, 0); b[2]:SetHeight(2)
-  b[3]:SetPoint("TOPLEFT", c, 0, 0); b[3]:SetPoint("BOTTOMLEFT", c, 0, 0); b[3]:SetWidth(2)
-  b[4]:SetPoint("TOPRIGHT", c, 0, 0); b[4]:SetPoint("BOTTOMRIGHT", c, 0, 0); b[4]:SetWidth(2)
+  c.cerclee = possible and "ambre" or "taupe"
+  c:Fond(possible and "ambre_pale" or "carte")
+  c:Bord(c.cerclee)
 end
 ns.cerclee = function() return cerclee end -- (lu par les tests)
 
@@ -451,13 +445,13 @@ function ns.rafraichirToutFabriquer(carteDe)
   tf:SetAttribute("type", (ouvrir or apprendre) and "macro" or nil)
   tf:SetAttribute("macrotext", ouvrir and ("/cast " .. f.recette.profession) or apprendre and ("/use item:" .. f.patron) or nil)
   tf:SetEnabled((actif and not encours) and true or false)
-  tf:SetDisabledFontObject(encours and GameFontHighlight or GameFontDisable) -- l'avancement se lit, en blanc
+  tf:SetDisabledFontObject(encours and "CarnetBouton" or "CarnetBoutonInactif") -- l'avancement se lit
   tf:SetParent(fenetre)
   tf:ClearAllPoints()
   tf:SetPoint("BOTTOMRIGHT", fenetre.action)
   tf:SetSize(math.min(340, math.max(140, tf:GetTextWidth() + 30)), 24)
   tf:Show()
-  if case then cercler(case, actif and OR or { 0.6, 0.6, 0.62 }, actif and 0.95 or 0.5) else cercler(nil) end
+  cercler(case, actif)
 end
 
 -- Fenêtre de métier ouverte ou mise à jour, sacs changés (une fabrication finie), projet changé : au plus une fois par
