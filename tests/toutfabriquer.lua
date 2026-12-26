@@ -62,7 +62,19 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         return b:GetParent() == ComposantsFrame and b:GetBottom() - ComposantsFrame:GetBottom() < 20
             and ComposantsFrame:GetRight() - b:GetRight() < 40
     end
-    local function cerclee(c) return c.contour ~= nil and c.contour[1]:IsShown() end
+    -- Le bord que le joueur voit, pas un champ : ambre (à faire maintenant) ou taupe (rien de possible).
+    local function cerclee(c)
+        for _, r in ipairs({ c:GetRegions() }) do
+            if r:GetObjectType() == "Texture" and r:GetDrawLayer() == "BORDER" and tostring(r:GetTexture()):find("bord9", 1, true) then
+                local vu = { r:GetVertexColor() }
+                for _, nom in ipairs({ "ambre", "taupe" }) do
+                    local v = { AzerothCommune.Couleur(nom) }
+                    if math.abs(vu[1] - v[1]) + math.abs(vu[2] - v[2]) + math.abs(vu[3] - v[3]) < 0.02 then return true end
+                end
+            end
+        end
+        return false
+    end
     local function ligne(content, motif)
         for _, r in ipairs({ content:GetRegions() }) do
             if r.GetText and r:IsShown() and (r:GetText() or ""):find(motif) then return r end
@@ -551,8 +563,8 @@ test("un objet à deux cases : seule celle à fabriquer avance, la barre ne dép
         c = cases()
         assertTrue(ComposantsToutFabriquer:GetText():find(" 6/8…$") ~= nil, ComposantsToutFabriquer:GetText())
         assertTrue(not c.target.cran:IsShown(), "la ligne finie n'avance pas")
-        assertTrue(not (c.target.contour and c.target.contour[1]:IsShown()), "ni cerclée")
-        assertTrue(c.item.contour[1]:IsShown(), "la case à fabriquer cerclée")
+        assertTrue(not c.target.cerclee, "ni cerclée")
+        assertTrue(c.item.cerclee ~= nil, "la case à fabriquer cerclée")
         assertTrue(c.item.cran:IsShown(), "elle avance")
         assertTrue(c.item.cran:GetRight() <= c.item.barBg:GetRight() + 0.5, "sans dépasser")
         assertTrue(c.item.sub:GetText():find("reste ", 1, true) ~= nil, c.item.sub:GetText())

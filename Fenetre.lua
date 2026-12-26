@@ -13,35 +13,34 @@
 -- Barre sous chaque case : vert = dans tes sacs, vert pâle = dans ton courrier, bleu = à ta banque, violet = chez tes autres persos,
 -- orange = à fabriquer, gris = à acheter, rouge = ni prix ni recette (pas de légende : la bulle de la case le dit).
 local _, ns = ...
+local lib = AzerothCommune
 
-local W, H_FEN = 720, 400 -- taille de départ et minimum (AzerothCommune.Fenetre) : le cas courant ; l'arbre se zoome pour tenir, la poignée pour un gros arbre
+local W, H_FEN = 720, 410 -- taille de départ et minimum (AzerothCommune.Fenetre) : le cas courant ; l'arbre se zoome pour tenir, la poignée pour un gros arbre
 local COL_W, X0 = 180, 200 -- la colonne des projets, et le bord gauche de ce qui est à sa droite
-local TOP_CONTENU = 30 -- le contenu commence sous la barre de titre du gabarit
--- Les tailles de l'arbre, passées à l'Arbre du socle (AzerothCommune.PlacerArbre) ; le haut (36) laisse la place
--- à la ligne du projet et au nom du premier artisan, l'écart entre deux bandes (28) à leur nom et à l'emplacement (haut de 16).
-local NODE_W, NODE_H, TOP, MARGIN = 190, 42, 36, 10
+local TOP_CONTENU = 42 -- le contenu commence sous le titre
+-- Les tailles de l'arbre, passées à l'Arbre du socle (AzerothCommune.PlacerArbre) ; le haut (42) laisse la place
+-- à la ligne du projet et au nom du premier artisan, l'écart entre deux bandes (34) à leur nom et à l'emplacement (haut de 16).
+local NODE_W, NODE_H, TOP, MARGIN = 190, 42, 42, 10
 local COLORS = {
-  { 0.35, 0.80, 0.45 }, { 0.68, 0.90, 0.72 }, { 0.35, 0.60, 1.00 }, { 0.64, 0.21, 0.93 }, -- sacs, courrier (vert des sacs éclairci), banque, autres persos (le violet épique du jeu)
-  fabriquer = { 0.95, 0.65, 0.25 }, buy = { 0.60, 0.60, 0.62 }, none = { 0.90, 0.30, 0.30 }, target = { 1.00, 0.82, 0.00 },
-  apport = { 0.30, 0.80, 0.85 },
+  { lib.Couleur("vert") }, { 0.73, 0.77, 0.52 }, { lib.Couleur("bleu") }, { lib.Couleur("mauve") }, -- sacs, courrier (vert des sacs éclairci), banque, autres persos
+  fabriquer = { 0.83, 0.58, 0.22 }, buy = { 0.72, 0.66, 0.63 }, none = { lib.Couleur("rouge") }, target = { lib.Couleur("prune") },
+  apport = { 0.30, 0.55, 0.56 },
 }
+ns.COULEURS_STOCK = COLORS -- aussi pour les barres des Besoins
 
 local frame, arbre -- arbre : l'Arbre du socle (AzerothCommune.Arbre), sa toile qui défile
 -- Le projet affiché ; déclaré ici, avant toute fonction qui l'appelle (déclaré plus bas, une bulle d'étiquette de commande
 -- appelait un « projet » global inexistant).
 local function projet() return ns.projetCourant() end
 -- Couleur de chaque artisan, dans l'ordre de la liste (ton perso d'abord) ; rouge = personne ne sait le faire.
-local CRAFTER_COLORS = { { 1.00, 0.82, 0.00 }, { 0.30, 0.80, 0.85 }, { 0.95, 0.65, 0.25 }, { 0.95, 0.45, 0.75 }, { 0.45, 0.85, 0.58 } }
+local CRAFTER_COLORS = { { lib.Couleur("ambre") }, { 0.20, 0.46, 0.48 }, { 0.68, 0.33, 0.13 }, { 0.61, 0.27, 0.45 }, { lib.Couleur("olive") } }
 -- Étiquettes des livraisons entre artisans : survol = la liste.
 local orderTags = {}
 local function bandName(b) return b == "reste" and "toi" or tostring(b) end
 local function newOrderTag()
-  local t = CreateFrame("Button", nil, arbre.toile, "TooltipBackdropTemplate") -- le fond des bulles du jeu, bord à la couleur du métier
+  local t = lib.Pastille(arbre.toile, "Button") -- bord à la couleur du métier ; tronquée au bord du dessin (plus bas), la bulle dit tout
+  t:SetHeight(16)
   t:SetFrameLevel(arbre.toile:GetFrameLevel() + 5)
-  t.text = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  t.text:SetPoint("LEFT", 6, 0)
-  t.text:SetJustifyH("LEFT")
-  t.text:SetWordWrap(false) -- tronquée au bord du dessin, par la fin (plus bas) ; la bulle dit tout
   t:SetScript("OnEnter", function(self)
     local o = self.order
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -57,7 +56,7 @@ end
 -- (haute de 16, sur une ligne de titre ; le fournisseur règle sa largeur) ou une case (à la place d'un bloc confié) :
 -- jamais la même zone pour les deux.
 local function newZone(case, parent)
-  local z = CreateFrame("Frame", nil, parent or arbre.toile, case and "InsetFrameTemplate" or nil) -- une case : le fond en retrait d'une case
+  local z = case and lib.Carte(parent or arbre.toile) or CreateFrame("Frame", nil, parent or arbre.toile)
   z:SetFrameLevel(arbre.toile:GetFrameLevel() + 5)
   z.emplacement = true
   if case then
@@ -77,8 +76,8 @@ local function lectureSeule() return ns.phase(projet()) ~= "preparer" end
 
 ---------------------------------------------------------------------------------------------------
 -- Le fil (CONTEXT.md, Phase) « Préparer › Réunir › Fabriquer », en haut des deux vues : la phase du projet affiché se lit
--- sur son bouton : texte doré, surligné, et non cliquable comme l'onglet choisi du jeu (Disable : le doré seul ne se voyait
--- pas assez en jeu) ; les autres en gris, clic = aller à cette phase (le Brouillon : lancé d'abord) et montrer sa vue.
+-- sur son bouton, plein et non cliquable (b:Actif, comme l'onglet choisi) ; les autres : clic = aller à cette phase (le
+-- Brouillon : lancé d'abord) et montrer sa vue.
 -- Fini : les trois cliquables, et « › Fini » en vert au bout du fil. ns.fil(parent, x, y) le pose et rend la fonction qui
 -- le met à jour.
 local PHASES = {
@@ -89,10 +88,10 @@ local PHASES = {
 function ns.fil(parent, x, y)
   local bs = {}
   for i, ph in ipairs(PHASES) do
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local b = lib.Bouton(parent)
     b:SetSize(84, 20)
     if i == 1 then b:SetPoint("TOPLEFT", x, y) else
-      local sep = parent:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+      local sep = lib.Texte(parent, "CarnetMention")
       sep:SetPoint("LEFT", bs[i - 1], "RIGHT", 4, 0)
       sep:SetText("›")
       b:SetPoint("LEFT", sep, "RIGHT", 4, 0)
@@ -113,14 +112,14 @@ function ns.fil(parent, x, y)
     b:SetMotionScriptsWhileDisabled(true) -- la bulle aussi sur la phase en cours
     bs[i] = b
   end
-  local fini = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  local fini = lib.Texte(parent, "CarnetSousTitre")
   fini:SetPoint("LEFT", bs[#bs], "RIGHT", 6, 0)
   fini:SetText("› |cff59cc73Fini|r")
   return function()
     local en = ns.phase(projet())
     for i, ph in ipairs(PHASES) do
-      if ph[1] == en then bs[i]:SetText("|cffffd100" .. ph[2] .. "|r"); bs[i]:LockHighlight()
-      else bs[i]:SetText("|cffbbbbbb" .. ph[2] .. "|r"); bs[i]:UnlockHighlight() end
+      bs[i]:SetText(ph[2])
+      bs[i]:Actif(ph[1] == en)
       bs[i]:SetEnabled(ph[1] ~= en)
     end
     fini:SetShown(en == "fini")
@@ -254,25 +253,19 @@ local function toggleOf(n)
 end
 
 local function newCard()
-  -- Une case : le fond en retrait du jeu, le surlignage du jeu au survol, et tenu sur une case choisie à la main (n.choix).
-  local c = CreateFrame("Button", nil, arbre.toile, "InsetFrameTemplate")
+  -- Une case : une carte, son liseré à la couleur de son état ; une case choisie à la main (n.choix) est choisie (bord prune).
+  local c = lib.Carte(arbre.toile, { genre = "Button" })
   c:SetFrameLevel(arbre.toile:GetFrameLevel() + 3) -- au-dessus des cadres d'artisans
   c:SetSize(NODE_W, NODE_H)
-  c:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
   c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  c.accent = c:CreateTexture(nil, "ARTWORK")
-  c.accent:SetPoint("TOPLEFT", 1, -1)
-  c.accent:SetPoint("BOTTOMLEFT", 1, 1)
-  c.accent:SetWidth(3)
-  c.icon = c:CreateTexture(nil, "ARTWORK")
-  c.icon:SetSize(26, 26)
-  c.icon:SetPoint("TOPLEFT", 8, -5)
-  c.name = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  c.icon = lib.Icone(c, 26)
+  c.icon:SetPoint("TOPLEFT", 9, -5)
+  c.name = lib.Texte(c, "CarnetPetit")
   c.name:SetPoint("TOPLEFT", 40, -6)
   c.name:SetPoint("RIGHT", -20, 0)
   c.name:SetJustifyH("LEFT")
   c.name:SetWordWrap(false)
-  c.sub = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  c.sub = lib.Texte(c, "CarnetMentionPetite")
   c.sub:SetPoint("TOPLEFT", 40, -20)
   c.sub:SetPoint("RIGHT", -6, 0)
   c.sub:SetJustifyH("LEFT")
@@ -281,10 +274,10 @@ local function newCard()
   -- ne permet pas de changer ses lignes (une réponse).
   c.qty = CreateFrame("EditBox", nil, c)
   c.qty:SetSize(36, 14); c.qty:SetPoint("TOPLEFT", 40, -19)
-  c.qty:SetFontObject(GameFontHighlightSmall); c.qty:SetAutoFocus(false); c.qty:SetNumeric(true); c.qty:SetMaxLetters(4)
+  c.qty:SetFontObject("CarnetPetit"); c.qty:SetAutoFocus(false); c.qty:SetNumeric(true); c.qty:SetMaxLetters(4)
   c.qty:SetTextInsets(10, 2, 0, 0)
-  local qbg = c.qty:CreateTexture(nil, "BACKGROUND"); qbg:SetAllPoints(); qbg:SetColorTexture(1, 1, 1, 0.08)
-  local x = c.qty:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); x:SetPoint("LEFT", 2, 0); x:SetText("×")
+  local qbg = c.qty:CreateTexture(nil, "BACKGROUND"); qbg:SetAllPoints(); qbg:SetColorTexture(lib.Couleur("papier"))
+  local x = lib.Texte(c.qty, "CarnetMentionPetite"); x:SetPoint("LEFT", 2, 0); x:SetText("×")
   local function setQty(q)
     local n = c.node
     if not (n and n.kind == "target") then return end
@@ -301,14 +294,14 @@ local function newCard()
     local n = c.node
     if n and n.kind == "target" then setQty(math.max(1, n.qty + d * (IsShiftKeyDown() and 10 or 1))) end
   end)
-  c.toggle = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge") -- doré : ton choix
+  c.toggle = lib.Texte(c, "CarnetTitre")
   c.toggle:SetPoint("TOPRIGHT", -6, -2)
   c.barBg = c:CreateTexture(nil, "ARTWORK")
-  c.barBg:SetColorTexture(1, 1, 1, 0.08)
+  c.barBg:SetColorTexture(lib.Couleur("trait", 0.7))
   c.barBg:SetPoint("BOTTOMLEFT", 40, 5)
   c.barBg:SetSize(NODE_W - 48, 4)
   c.seg = {}
-  for i = 1, 7 do c.seg[i] = c:CreateTexture(nil, "OVERLAY") end
+  for i = 1, 7 do c.seg[i] = i < 5 and c:CreateTexture(nil, "OVERLAY") or lib.Hachures(c, "OVERLAY") end
   c:SetScript("OnEnter", function(self)
     local n = self.node
     if not n then return end
@@ -376,7 +369,8 @@ local function enCours(c, dt)
   if c.acc >= 1 then c.acc = 0; tic() end
 end
 
--- Barre : sacs, courrier, banque, autres persos, à fabriquer, à acheter (rouge si sans prix). La case de la fabrication en cours
+-- Barre : ce qui est là, en plein (sacs, courrier, banque, autres persos) ; ce qu'il faut encore, hachuré (à fabriquer, à
+-- acheter, rouge si sans prix, l'apport du client). La case de la fabrication en cours
 -- (le bouton d'action) : sa barre telle qu'au lancement, la part « à fabriquer » découpée en crans, un par fabrication.
 -- ponytail: figée au lancement, sinon le stock qui arrive dans les sacs et le compte des fabrications avanceraient deux fois.
 local function bar(c, n)
@@ -394,7 +388,7 @@ local function bar(c, n)
     if i == 5 then c.fab = left end
     if wpx >= 1 then
       local k = tints[i]
-      seg:SetColorTexture(k[1], k[2], k[3], 0.9)
+      if i < 5 then seg:SetColorTexture(k[1], k[2], k[3]) else seg:SetVertexColor(k[1], k[2], k[3]) end
       seg:ClearAllPoints()
       seg:SetPoint("BOTTOMLEFT", left, 5)
       seg:SetSize(wpx, 4)
@@ -414,7 +408,7 @@ local function bar(c, n)
     if i < k then
       if not s then
         s = c:CreateTexture(nil, "OVERLAY", nil, 7)
-        s:SetColorTexture(0, 0, 0, 0.9); s:SetSize(1, 4)
+        s:SetColorTexture(lib.Couleur("carte")); s:SetSize(1, 4)
         c.seps[i] = s
       end
       s:ClearAllPoints(); s:SetPoint("BOTTOMLEFT", c.fab + cw * i, 5); s:Show()
@@ -472,9 +466,10 @@ function ns.texteTemps(t, ecoule)
   return t.tempsIncomplet and "temps inconnu" or nil
 end
 
-local function header(i, x, text)
-  local h = headers[i] or arbre.toile:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+local function header(i, x, text, police)
+  local h = headers[i] or lib.Texte(arbre.toile)
   headers[i] = h
+  h:SetFontObject(police or "CarnetTexte")
   h:ClearAllPoints()
   h:SetPoint("TOPLEFT", arbre.toile, "TOPLEFT", MARGIN + x, 0)
   h:SetText(text)
@@ -503,7 +498,8 @@ local function remplirCase(n, c)
   c = c or newCard()
   c.node = n
   local k = stateColor(n)
-  c.accent:SetColorTexture(k[1], k[2], k[3], 0.9)
+  c:Lisere(k[1], k[2], k[3])
+  c:Fond("carte")
   c.icon:SetTexture(C_Item.GetItemIconByID(n.id))
   c.name:SetText(ns.itemLabel(n.id))
   c.sub:SetText((subText(n):gsub("^ ", "")))
@@ -515,8 +511,9 @@ local function remplirCase(n, c)
   c.sub:SetPoint("TOPLEFT", target and 80 or 40, -20)
   local t = toggleOf(n)
   local sign = lectureSeule() and "" or (n.made > 0 and "–") or (t and "+") or ""
-  c.toggle:SetText(n.choix and ("|cffffd100" .. sign .. "|r") or sign)
-  if n.choix then c:LockHighlight() else c:UnlockHighlight() end
+  c.toggle:SetText(sign)
+  c:Choisie(n.choix)
+  ns.entourer(c)
   bar(c, n)
   return c
 end
@@ -539,8 +536,8 @@ local function refresh()
   if #roots == 0 then
     local vide = { brouillon = "Brouillon vide : Ctrl+clic droit sur un objet n'importe où l'y met ; Lancer en fait un projet.",
       transformations = "Rien de rentable à transformer dans tes sacs (tes recettes, le dernier cours de l'HV)." }
-    header(1, 0, vide[ns.estPassage(projet())] and "|cff999999" .. vide[ns.estPassage(projet())] .. "|r"
-      or "|cff999999Cherche un objet (ou dépose-le sur la recherche) ; Ctrl+clic droit sur un objet le met au Brouillon.|r")
+    header(1, 0, vide[ns.estPassage(projet())]
+      or "Cherche un objet (ou dépose-le sur la recherche) ; Ctrl+clic droit sur un objet le met au Brouillon.", "CarnetMentionPetite")
   else
     local o = projet()
     local cost = (total == 0 and not incomplete) and "rien à acheter" or (ns.moneyShort(total) .. (incomplete and " |cffe64d4d+ ?|r" or ""))
@@ -658,12 +655,9 @@ local function refresh()
       orderTags[usedTags] = t
       t.order = o
       local first = o.lines[1]
-      t.text:SetWidth(0)
-      t.text:SetText(("pour %s · %d× %s%s"):format(bandName(o.client), o.qty[first], ns.itemLabel(first),
+      t:SetText(("pour %s · %d× %s%s"):format(bandName(o.client), o.qty[first], ns.itemLabel(first),
         #o.lines > 1 and (" +" .. (#o.lines - 1)) or ""))
-      t:SetSize(t.text:GetStringWidth() + 12, 16)
-      local k = b.color
-      t:SetBackdropBorderColor(k[1], k[2], k[3], 0.9)
+      t:Teinte(b.color[1], b.color[2], b.color[3])
       t:ClearAllPoints()
       t:SetPoint("LEFT", shelf[b] or (b.zone:IsShown() and b.zone or b.title), "RIGHT", 6, 0)
       shelf[b] = t
@@ -672,7 +666,7 @@ local function refresh()
       local l, cl = t:GetLeft(), arbre.toile:GetLeft()
       local place = l and cl and arbre.zone:GetWidth() / arbre.toile:GetScale() - arbre.vue.x - 4 - (l - cl)
       if place and t:GetWidth() > place then
-        t:SetWidth(math.max(40, place)); t.text:SetWidth(math.max(40, place) - 12)
+        t:SetWidth(math.max(40, place))
         t:SetShown(place >= 40)
       end
     end
@@ -741,19 +735,20 @@ end
 -- clic droit = Renommer (un champ sur l'entrée : Entrée garde, Échap annule), Supprimer ; le Brouillon : Vider ; un autre
 -- projet de passage : rien. Elle défile au-delà de sa hauteur. Rend la fonction qui la met à jour.
 local PHASE_NOM = { preparer = "Préparer", reunir = "Réunir", fabriquer = "Fabriquer", fini = "|cff59cc73Fini|r" }
-local ENTREE_H = 34
+local PHASE_COULEUR = { preparer = "taupe", reunir = "ambre", fabriquer = "olive", fini = "olive_clair" } -- le liseré de son entrée
+local ENTREE_H = 44
 local function colonne(parent)
-  local col = CreateFrame("Frame", nil, parent, "InsetFrameTemplate") -- le fond en retrait du jeu, sous la barre de titre
+  local col = CreateFrame("Frame", nil, parent)
   col:SetPoint("TOPLEFT", 10, -TOP_CONTENU)
   col:SetPoint("BOTTOMLEFT", 10, 10)
   col:SetWidth(COL_W)
-  local sc = CreateFrame("ScrollFrame", nil, col, "UIPanelScrollFrameTemplate")
-  sc:SetPoint("TOPLEFT", 4, -4)
-  sc:SetPoint("BOTTOMRIGHT", -24, 4)
+  local sc = lib.Defilement(col)
+  sc:SetPoint("TOPLEFT", 4, 0)
+  sc:SetPoint("BOTTOMRIGHT", -18, 0)
   local liste = CreateFrame("Frame", nil, sc)
-  liste:SetSize(COL_W - 28, 1)
+  liste:SetSize(COL_W - 24, 1)
   sc:SetScrollChild(liste)
-  local nomB = CreateFrame("EditBox", nil, liste, "InputBoxTemplate")
+  local nomB = lib.Champ(liste)
   nomB:SetHeight(20)
   nomB:SetAutoFocus(false)
   nomB:SetFrameLevel(liste:GetFrameLevel() + 5)
@@ -770,7 +765,7 @@ local function colonne(parent)
   local function menu(b)
     local p = b.p
     if ns.estPassage(p) and not ns.estBrouillon(p) then return end -- (les autres passages : rien à y faire)
-    MenuUtil.CreateContextMenu(b, function(_, root)
+    lib.MenuContextuel(b, function(_, root)
       if ns.estBrouillon(p) then
         root:CreateButton("Vider le Brouillon", function() ns.viderBrouillon(); ns.montrerVue() end)
         return
@@ -790,24 +785,14 @@ local function colonne(parent)
   end
   local entrees = {}
   local function entree(i)
-    local b = CreateFrame("Button", nil, liste)
-    b:SetSize(COL_W - 28, ENTREE_H - 2)
+    local b = lib.Carte(liste, { genre = "Button" }) -- son liseré dit sa phase ; celui affiché est choisi
+    b:SetSize(COL_W - 27, ENTREE_H - 6)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    -- Celui affiché : le surlignage du jeu, tenu, et un trait doré à gauche ; le survol, le même surlignage.
-    b.fond = b:CreateTexture(nil, "BACKGROUND")
-    b.fond:SetAllPoints()
-    b.fond:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
-    b.fond:SetBlendMode("ADD")
-    b.fond:SetVertexColor(1, 0.82, 0, 0.5)
-    b.trait = b:CreateTexture(nil, "ARTWORK")
-    b.trait:SetPoint("TOPLEFT"); b.trait:SetPoint("BOTTOMLEFT"); b.trait:SetWidth(2)
-    b.trait:SetColorTexture(1, 0.82, 0, 0.9)
-    b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    b.nom = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    b.nom:SetPoint("TOPLEFT", 8, -4); b.nom:SetPoint("RIGHT", -4, 0)
+    b.nom = lib.Texte(b, "CarnetPetit")
+    b.nom:SetPoint("TOPLEFT", 10, -6); b.nom:SetPoint("RIGHT", -3, 0)
     b.nom:SetJustifyH("LEFT"); b.nom:SetWordWrap(false)
-    b.phase = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    b.phase:SetPoint("TOPLEFT", 8, -18); b.phase:SetPoint("RIGHT", -4, 0)
+    b.phase = lib.Texte(b, "CarnetMentionPetite")
+    b.phase:SetPoint("TOPLEFT", 10, -20); b.phase:SetPoint("RIGHT", -3, 0)
     b.phase:SetJustifyH("LEFT")
     b:SetScript("OnClick", function(self, souris)
       if souris == "RightButton" then return menu(self) end
@@ -840,20 +825,20 @@ local function colonne(parent)
       b.p = p
       b:ClearAllPoints()
       b:SetPoint("TOPLEFT", 0, -((i - 1) * ENTREE_H + (i > npassages and 8 or 0))) -- les passages un peu à part
-      b.nom:SetFontObject(passage and "GameFontNormalSmall" or "GameFontHighlightSmall")
+      b.nom:SetFontObject(passage and "CarnetEtiquette" or "CarnetPetit")
       b.nom:SetJustifyH("LEFT") -- (SetFontObject le remet au centre)
       b.nom:SetText(p.name or "?")
-      local n = #p.lines
+      local n, gain = #p.lines, nil
       if passage == "transformations" then -- ce qu'elle rapporte, d'après les sacs et l'HV de maintenant (pas ses lignes d'avant)
         local c = ns.calculTransformations()
         n = #c.lignes
-        b.nom:SetFontObject(n > 0 and "GameFontNormalSmall" or "GameFontDisableSmall")
+        gain = n > 0 and ns.moneySigned(c.gain) .. " · " or nil
+        b.nom:SetFontObject(n > 0 and "CarnetEtiquette" or "CarnetMentionPetite")
         b.nom:SetJustifyH("LEFT")
-        b.nom:SetText(p.name .. " · " .. (n > 0 and ns.moneySigned(c.gain) or "rien"))
       end
-      b.phase:SetText(passage and (n == 0 and "vide" or (n .. (n > 1 and " lignes" or " ligne"))) or PHASE_NOM[ns.phase(p)])
-      b.fond:SetShown(p == cur)
-      b.trait:SetShown(p == cur)
+      b.phase:SetText(passage and (n == 0 and "vide" or ((gain or "") .. n .. (n > 1 and " lignes" or " ligne"))) or PHASE_NOM[ns.phase(p)])
+      b:Lisere(p == cur and "prune" or passage and "trait" or PHASE_COULEUR[ns.phase(p)])
+      b:Choisie(p == cur)
       b:Show()
     end
     for i = #tous + 1, #entrees do entrees[i]:Hide() end
@@ -901,7 +886,7 @@ end
 local function build()
   frame = ns.newWindow("ComposantsFrame", "Composants", W, H_FEN) -- son titre : le nom du projet affiché (frame.syncProjet)
   local function button(text, w, onClick)
-    local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    local b = lib.Bouton(frame)
     b:SetSize(w, 22)
     b:SetText(text)
     b:SetScript("OnClick", onClick)
@@ -914,21 +899,21 @@ local function build()
   frame.syncFil = ns.fil(frame, X0, -TOP_CONTENU)
 
   -- Ligne d'ajout, en Préparer seulement : la recherche (taper un nom, ou y déposer un objet) et la quantité.
-  local qty = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+  local qty = lib.Champ(frame)
   qty:SetSize(40, 22)
   qty:SetAutoFocus(false)
   qty:SetNumeric(true)
   qty:SetText("1")
   local name = searchBox(qty)
   name:SetPoint("TOPLEFT", X0 + 6, -TOP_CONTENU - 28)
-  local indice = name:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  local indice = lib.Texte(name, "CarnetMentionPetite")
   indice:SetPoint("LEFT", 2, 0)
   indice:SetText("ajouter un objet… (ou le déposer ici)")
   local function indiquer() indice:SetShown((name:GetText() or "") == "" and not name:HasFocus()) end
   name:HookScript("OnTextChanged", indiquer)
   name:HookScript("OnEditFocusGained", indiquer)
   name:HookScript("OnEditFocusLost", indiquer)
-  local fois = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  local fois = lib.Texte(frame, "CarnetMention")
   fois:SetPoint("LEFT", name, "RIGHT", 10, 0)
   fois:SetText("×")
   qty:SetPoint("LEFT", fois, "RIGHT", 8, 0)
@@ -947,6 +932,7 @@ local function build()
     ns.montrerVue()
   end)
   lancerB:SetHeight(24)
+  lancerB:Principal()
   lancerB:SetPoint("BOTTOMRIGHT", frame.action)
   lancerB:SetMotionScriptsWhileDisabled(true)
   lancerB:SetScript("OnEnter", function(self)
@@ -966,6 +952,7 @@ local function build()
   -- Clore (Fini, CONTEXT.md) : tout est fabriqué, le projet sort de la liste, sans archive ni Maj (plus rien à perdre).
   local clore = button("Clore", 140, function() supprimer(projet()) end)
   clore:SetHeight(24)
+  clore:Principal()
   clore:SetPoint("BOTTOMRIGHT", frame.action)
   clore:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
@@ -1001,7 +988,7 @@ local function build()
     arbre.zone:SetPoint("TOPLEFT", X0 - 4, -TOP_CONTENU - (ph == "preparer" and 58 or 28))
   end
 
-  frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  frame.status = lib.Texte(frame, "CarnetMentionPetite")
   frame.status:SetPoint("BOTTOMLEFT", X0, 17)
   frame.status:SetJustifyH("LEFT")
   frame.status:SetWordWrap(false)

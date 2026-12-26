@@ -9,6 +9,7 @@
 -- porte sa bascule « Achat » / « Récolte » ; ce qui reste à acheter devient, à chaque ouverture de l'HV, la liste d'achats
 -- d'Auctionator « Besoins (Composants) » (#18), celle du projet affiché.
 local _, ns = ...
+local lib = AzerothCommune
 
 -- L'arbre des Besoins de p : options du calcul (réglages, ou opts), les cases fournies (l'emplacement du bloc) ; les sacs, le courrier, la banque et les
 -- autres persos y comptent toujours, options décochées ou non (réunir, c'est les avoir dans les sacs ; la banque et les
@@ -173,8 +174,6 @@ end
 local W, ROW = 420, 28 -- 420 : la place de la bascule « Achat » / « Récolte »
 local H = 320 -- taille de départ et minimum : l'en-tête et une huitaine de lignes ; plus, la liste défile, ou on agrandit
 local LARGE = W - 50 -- largeur d'une ligne à la taille de départ, la barre de défilement à droite
--- sacs, courrier (le vert des sacs éclairci de moitié), banque, autres persos
-local COLORS = { { 0.35, 0.80, 0.45 }, { 0.68, 0.90, 0.72 }, { 0.35, 0.60, 1.00 }, { 0.64, 0.21, 0.93 } }
 local READY = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14|t"
 local frame, rows, used = nil, {}, 0
 
@@ -196,23 +195,22 @@ end
 local function newRow()
   local r = CreateFrame("Button", nil, frame.contenu)
   r:SetHeight(ROW)
-  r.icon = r:CreateTexture(nil, "ARTWORK")
-  r.icon:SetSize(20, 20)
+  r.icon = lib.Icone(r, 20)
   r.icon:SetPoint("TOPLEFT", 0, -2)
-  r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.text = lib.Texte(r, "CarnetPetit")
   r.text:SetPoint("TOPLEFT", 26, -4)
   r.text:SetPoint("RIGHT", -90, 0)
   r.text:SetJustifyH("LEFT")
   r.text:SetWordWrap(false)
-  r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.count = lib.Texte(r, "CarnetPetit")
   r.count:SetPoint("TOPRIGHT", 0, -4)
   r.bg = r:CreateTexture(nil, "ARTWORK")
-  r.bg:SetColorTexture(1, 1, 1, 0.08)
+  r.bg:SetColorTexture(lib.Couleur("trait", 0.7))
   r.bg:SetPoint("BOTTOMLEFT", 26, 4)
   r.bg:SetPoint("BOTTOMRIGHT", 0, 4)
   r.bg:SetHeight(4)
   r.seg = {}
-  for i = 1, 5 do r.seg[i] = r:CreateTexture(nil, "OVERLAY") end
+  for i = 1, 5 do r.seg[i] = i < 5 and r:CreateTexture(nil, "OVERLAY") or lib.Hachures(r, "OVERLAY") end -- hachuré : ce qui manque
   r:SetScript("OnEnter", function(self)
     if not self.itemID then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -223,7 +221,7 @@ local function newRow()
   end)
   r:SetScript("OnLeave", function() GameTooltip:Hide() end)
   -- La bascule « Achat » / « Récolte » d'une ligne qui manque encore : l'état se lit sur le bouton, un clic le change.
-  r.mode = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+  r.mode = lib.Bouton(r)
   r.mode:SetSize(70, 20)
   r.mode:SetPoint("TOPRIGHT", 0, -1)
   r.mode:SetScript("OnClick", function(b)
@@ -256,6 +254,8 @@ local function line(icon, text, count, itemID, info, have, required, missingColo
   r:SetWidth(frame.large)
   r.icon:SetTexture(icon)
   r.icon:SetShown(icon ~= nil)
+  r.text:SetFontObject("CarnetPetit")
+  r.text:SetJustifyH("LEFT")
   r.text:SetText(text)
   r.count:SetText(count or "")
   r.itemID, r.info = itemID, info
@@ -269,8 +269,8 @@ local function line(icon, text, count, itemID, info, have, required, missingColo
     local wpx = have and required > 0 and wmax * parts[i] / required or 0
     local seg = r.seg[i]
     if wpx >= 1 then
-      local c = COLORS[i] or missingColor
-      seg:SetColorTexture(c[1], c[2], c[3], 0.9)
+      local c = ns.COULEURS_STOCK[i] or missingColor
+      if i < 5 then seg:SetColorTexture(c[1], c[2], c[3]) else seg:SetVertexColor(c[1], c[2], c[3]) end
       seg:ClearAllPoints()
       seg:SetPoint("BOTTOMLEFT", left, 4)
       seg:SetSize(wpx, 4)
@@ -293,7 +293,7 @@ local function bascule(recolte)
   r.text:SetPoint("RIGHT", -170, 0)
 end
 
-local function title(text)
+local function title(text, police)
   used = used + 1
   local r = rows[used] or newRow()
   rows[used] = r
@@ -302,7 +302,9 @@ local function title(text)
   r:SetWidth(frame.large)
   r.icon:Hide(); r.bg:Hide()
   for i = 1, 5 do r.seg[i]:Hide() end
-  r.text:SetText("|cffffd100" .. text .. "|r")
+  r.text:SetFontObject(police or "CarnetSousTitre")
+  r.text:SetJustifyH("LEFT") -- (SetFontObject le remet au centre)
+  r.text:SetText(text)
   r.count:SetText("")
   r.itemID = nil
   r.mode:Hide()
@@ -333,7 +335,7 @@ function ns.refreshNeeds()
   -- Une ligne prend la largeur du défilement : agrandie, la fenêtre élargit les noms et les barres.
   frame.large = math.max(LARGE, math.floor(frame.scroll:GetWidth() - 14))
   frame.contenu:SetWidth(frame.large + 14)
-  frame.title:SetText("Besoins · " .. (p.name or "?"))
+  frame.title:SetText(p.name or "?") -- (le fil dit « Réunir »)
   frame.syncFil()
 
   title("Dans tes sacs")
@@ -356,10 +358,10 @@ function ns.refreshNeeds()
     if recolte then info = info .. ("\nReste %d à récolter"):format(r.need)
     elseif manque then info = info .. (r.unpriced and "\nNi prix ni recette" or ("\nReste %d à %s"):format(r.need, r.how == "marchand" and "acheter au marchand" or "acheter à l'HV")) end
     line(C_Item.GetItemIconByID(r.id), ns.itemLabel(r.id) .. (ou and ("  " .. ou) or ""), count, r.id, info, r.have, r.required,
-      (recolte and { 0.53, 0.8, 1 }) or (r.unpriced and { 0.9, 0.3, 0.3 }) or { 0.6, 0.6, 0.62 })
+      ns.COULEURS_STOCK[recolte and "apport" or r.unpriced and "none" or "buy"])
     if manque then bascule(recolte) end
   end
-  if #list == 0 then title("|cff999999Rien à réunir : tout se fabriquera avec ce que tu as.|r") end
+  if #list == 0 then title("Rien à réunir : tu as tout ce qu'il faut.", "CarnetMention") end
   -- L'emplacement des Besoins : une zone de la largeur d'une ligne, sous elles ; le fournisseur y dessine et rend la hauteur.
   frame.zone:ClearAllPoints()
   frame.zone:SetPoint("TOPLEFT", 14, -(frame.y + 6))
@@ -397,16 +399,16 @@ function ns.refreshNeeds()
 end
 
 local function build()
-  -- Redimensionnable (le socle retient place et taille) ; le titre du gabarit dit « Besoins · <projet> ». À côté, pas
+  -- Redimensionnable (le socle retient place et taille) ; le titre dit le projet. À côté, pas
   -- par-dessus la fenêtre des projets, tant que le joueur ne l'a pas placée.
   frame = ns.newWindow("ComposantsBesoinsFrame", "Besoins", W, H, { place = { "TOPRIGHT", UIParent, "TOPRIGHT", -60, -160 } })
   frame.large = LARGE
-  frame.syncFil = ns.fil(frame, 14, -30) -- le fil (Fenetre.lua), sous la barre de titre
-  frame.foot = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  frame.syncFil = ns.fil(frame, 14, -42) -- le fil (Fenetre.lua), sous le titre
+  frame.foot = lib.Texte(frame, "CarnetMentionPetite")
   frame.foot:SetPoint("BOTTOMLEFT", 14, 14)
   -- La liste défile (molette ou barre) ; elle suit la fenêtre, le pied et la poignée en dessous.
-  frame.scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-  frame.scroll:SetPoint("TOPLEFT", 0, -58)
+  frame.scroll = lib.Defilement(frame)
+  frame.scroll:SetPoint("TOPLEFT", 0, -70)
   frame.scroll:SetPoint("BOTTOMRIGHT", -28, 34)
   frame.contenu = CreateFrame("Frame", nil, frame.scroll)
   frame.contenu:SetSize(LARGE + 14, 1)
