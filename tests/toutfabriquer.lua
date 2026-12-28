@@ -41,7 +41,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
     -- d'autres métiers relevés, et sans le Minage ce serait la Lettre du projet. Le relevé du socle (5 s après la connexion,
     -- puis chaque minute) tombe pendant le test : le jeu lui dit aussi le Minage.
     local moi = UnitGUID("player")
-    local function poser() AC.remplir({ inventaires = { [moi] = inventaire(sacs) }, metiers = { [moi] = { Minage = { rang = 1, max = 75 } } } }) end
+    local function poser() AC.remplir({ inventaires = { [moi] = inventaire(sacs) }, metiers = { [moi] = { Minage = { rang = 1, max = 75, connues = { [3304] = true } } } } }) end
     poser()
     GetProfessions = function() return 1 end
     GetProfessionInfo = function() return "Minage", nil, 1, 75 end

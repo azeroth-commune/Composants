@@ -32,7 +32,7 @@ _Avoid_: projet de transfo, suggestions
 
 **Chance d'un point**:
 La probabilité qu'une fabrication donne un point de métier au personnage connecté, à son niveau du moment (la même que dans
-Maîtrise) : 100 % en orange, puis elle baisse jusqu'à 0 au gris ; 0 aussi quand le métier est à son maximum. Écrite sur chaque
+Maîtrise) : 100 % en orange, puis elle baisse jusqu'à 0 au gris ; 0 aussi quand le métier est à son maximum. Une recette que le niveau ne permet pas encore d'apprendre dit le sien (« à 210 ») au lieu d'une chance. Écrite sur chaque
 case à fabriquer et sur le bouton d'action, en Fabriquer ; un métier que le personnage n'a pas n'en a pas.
 _Avoid_: taux, probabilité de skill-up
 
@@ -40,7 +40,7 @@ _Avoid_: taux, probabilité de skill-up
 Ce qu'il faut fabriquer maintenant : du bas vers le haut (les barres avant l'armure), en changeant de métier le moins
 possible (toutes les fontes d'affilée, puis la Forge) et, dans un métier, dans l'ordre qui donne le plus de points : les
 recettes jaunes et vertes d'abord, celle qui devient grise le plus tôt en tête, puis les orange (un point sûr, elles peuvent
-attendre), les grises à la fin ; la première fabrication que les composants des sacs permettent,
+attendre), les grises à la fin ; ce que les sacs couvrent déjà en entier n'attend pas les composants des autres ; la première fabrication que les composants des sacs permettent,
 celles du métier dont la fenêtre est ouverte d'abord, faite d'un coup dans la fenêtre de son métier. Avant tout, une recette
 pas apprise dont le patron est dans les sacs : « Apprendre : <recette> », le bouton utilise le patron (elle ne retient donc
 pas en Réunir). En phase Fabriquer, elle

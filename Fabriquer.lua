@@ -17,32 +17,46 @@ local function nom(id) return (ns.itemLabel(id):gsub("%[(.-)%]", "%1")) end
 
 -- La chance qu'une fabrication de cette recette donne un point au personnage connecté (glossaire de Maîtrise, Chance d'un
 -- point) : 1 jusqu'au jaune, puis en ligne droite jusqu'à 0 au gris ; et sa couleur (« orange », « jaune », « vert »,
--- « gris », ou « plafond » : le métier est à son maximum, plus aucun point avant le rang suivant), son niveau. nil si le
+-- « gris », « plafond » : le métier est à son maximum, plus aucun point avant le rang suivant, ou « tard » : le niveau ne
+-- permet pas encore d'apprendre la recette, de clé cle, qu'il ne connaît pas), son niveau. nil si le
 -- personnage n'a pas ce métier ou si les seuils de la recette ne sont pas connus.
 -- ponytail: la formule de Maîtrise (Route.lua, chance et couleur), recopiée ; au socle au troisième usage.
-function ns.chancePoint(recette)
+function ns.chancePoint(recette, cle)
   local m = recette and recette.profession and (lib.Metiers() or {})[recette.profession]
   local s, y, g = m and m.rang, recette and recette.yellow, recette and recette.grey
   if not (s and y and g) then return nil end
   if s >= g then return 0, "gris", s end
   if (m.max or 0) > 0 and s >= m.max then return 0, "plafond", s end
+  if (recette.level or 0) > s and not (m.connues and m.connues[cle]) then return 0, "tard", s end
   if y == 0 or s < y then return 1, "orange", s end
   return (g - s) / (g - y), s < (y + g) / 2 and "jaune" or "vert", s
 end
--- « 85 % », nil sans chance connue.
-function ns.texteChance(recette)
-  local p, couleur = ns.chancePoint(recette)
+-- « 85 % », « à 210 » pour une recette pas encore à son niveau, nil sans chance connue.
+function ns.texteChance(recette, cle)
+  local p, couleur = ns.chancePoint(recette, cle)
+  if couleur == "tard" then return "à " .. recette.level, couleur end
   return p and ("%d %%"):format(math.floor(p * 100 + 0.5)), couleur
 end
 -- La phrase des bulles : « Un point : 85 % de chance (jaune, Forge 62 ; grise à 90) », ou pourquoi aucun ; nil si inconnue.
-function ns.phraseChance(recette)
-  local texte, couleur = ns.texteChance(recette)
+function ns.phraseChance(recette, cle)
+  local texte, couleur = ns.texteChance(recette, cle)
   if not texte then return nil end
-  local _, _, s = ns.chancePoint(recette)
+  local _, _, s = ns.chancePoint(recette, cle)
   local ou = ("%s %d"):format(recette.profession, s)
   if couleur == "gris" then return ("Aucun point : recette grise depuis %d (%s)"):format(recette.grey, ou) end
+  if couleur == "tard" then return ("Pas encore : s'apprend à %s %d (tu es à %d)"):format(recette.profession, recette.level, s) end
   if couleur == "plafond" then return ("Aucun point : %s, ton maximum ; apprends le rang suivant chez un maître"):format(ou) end
   return ("Un point : %s de chance (%s, %s ; grise à %d)"):format(texte, couleur, ou, recette.grey)
+end
+
+-- Combien de fois les sacs permettent une fabrication (au plus f.fois) : ses composants seulement ; les outils et la
+-- forge, le jeu le dit une fois sa fenêtre ouverte.
+local function possible(f)
+  local n = f.fois
+  for _, rg in ipairs(f.recette.reagents or {}) do
+    if rg.id then n = math.min(n, math.floor(C_Item.GetItemCount(rg.id) / rg.qty)) end
+  end
+  return n
 end
 
 -- Ce qu'il reste à fabriquer dans l'arbre d'un projet : { cle (la recette), recette, id (l'objet, nil pour un
@@ -52,19 +66,20 @@ end
 -- niveau du moment (rangs = { [métier] = niveau }, du connecté) : les jaunes et les vertes d'abord, celle qui devient grise
 -- le plus tôt en tête (leur chance baisse à chaque point) ; puis les orange, qui donnent un point sûr et peuvent attendre ;
 -- puis celles que le niveau ne permet pas encore d'apprendre ; les grises à la fin. Un composant passe avec ce qu'il sert,
--- s'il vient plus tôt. Métier ou seuils inconnus : par le gris seul.
+-- s'il vient plus tôt ; mais ce que les sacs couvrent déjà en entier n'attend plus ses composants : ceux qui restent à faire
+-- sont pour d'autres. Métier ou seuils inconnus : par le gris seul.
 -- Mesuré contre l'optimum exact (1500 tirages, 2 ou 3 recettes) : 0,3 % des points perdus, 2 au pire ; par le gris
 -- seul, 0,5 % et 6 au pire.
 -- ponytail: glouton, pas le minimum exact de changements ; assez pour deux ou trois métiers.
-local function urgence(recette, s)
+local function urgence(recette, s, connue)
   local g, y = recette.grey, recette.yellow
   if not (g and s) then return g or math.huge end
   if s >= g then return 3e6 + g end
-  if (recette.level or 0) > s then return 2e6 + g end
+  if (recette.level or 0) > s and not connue then return 2e6 + g end
   if y and (y == 0 or s < y) then return 1e6 + g end
   return g
 end
-local function aFabriquer(res, rangs)
+local function aFabriquer(res, rangs, connues)
   local out, de = {}, {}
   for i, n in ipairs(res.cases) do
     if n.made > 0 and type(n.recipeKey) == "number" then
@@ -79,7 +94,8 @@ local function aFabriquer(res, rangs)
       out[#out + 1] = { cle = r.recipeKey, recette = r.recipe, fois = r.crafts, enfants = enfants }
     end
   end
-  for i, f in ipairs(out) do f.rang, f.gris = i, urgence(f.recette, rangs[f.recette.profession]) end
+  for i, f in ipairs(out) do f.rang, f.gris = i, urgence(f.recette, rangs[f.recette.profession], connues[f.cle]) end
+  for _, f in ipairs(out) do if possible(f) >= f.fois then f.enfants = {} end end -- tout est dans les sacs
   local change = true
   while change do -- finit : une urgence ne fait que baisser, vers l'un de ceux de la liste
     change = false
@@ -150,16 +166,6 @@ local function manque(f)
   end
 end
 
--- Combien de fois les sacs permettent une fabrication (au plus f.fois) : ses composants seulement ; les outils et la
--- forge, le jeu le dit une fois sa fenêtre ouverte.
-local function possible(f)
-  local n = f.fois
-  for _, rg in ipairs(f.recette.reagents or {}) do
-    if rg.id then n = math.min(n, math.floor(C_Item.GetItemCount(rg.id) / rg.qty)) end
-  end
-  return n
-end
-
 -- L'état d'une fabrication, la fenêtre de son métier ouverte : "pret" (n = ce qu'on peut faire d'un coup, au plus fois),
 -- "atelier" (f.atelier : l'atelier ou l'outil que le jeu dit absent, GetRecipeRequirements, son nom tel quel ; le jeu
 -- refuserait), "manque" (et le premier manque), "inconnue" (ce perso ne l'a pas apprise). Le jeu ne dit rien : rien de deviné.
@@ -201,8 +207,8 @@ end
 -- ponytail: l'arbre est recalculé ici, en plus du dessin de la fenêtre ; à partager si ça se sent.
 function ns.prochaineDuProjet(p, metier)
   local res = ns.projetArbre(p, nil, ns.apportsEmplacement(p))
-  local artisans, moi, miens = ns.crafters(), UnitGUID("player"), {}
-  for _, c in ipairs(artisans) do if c.key == moi then miens = c.ranks end end
+  local artisans, moi, miens, connues = ns.crafters(), UnitGUID("player"), {}, {}
+  for _, c in ipairs(artisans) do if c.key == moi then miens, connues = c.ranks, c.known end end
   -- Aucun métier relevé pour le personnage connecté : rien n'est déduit, tout est à lui comme avant (« Ouvre Forge »).
   -- Relevé sans aucun métier (un personnage de négoce) : rien n'est à lui, c'est lui qui envoie.
   local sansReleve = AzerothCommune.Metiers(moi) == nil
@@ -214,7 +220,7 @@ function ns.prochaineDuProjet(p, metier)
     local patron = n.made > 0 and n.unknown and n.recipe and mien(n.recipe) and ns.patronEnSac(n.recipe)
     if patron then return { etat = "apprendre", patron = patron, recette = n.recipe, id = n.id, case = n.key, p = p } end
   end
-  local liste = aFabriquer(res, miens)
+  local liste = aFabriquer(res, miens, connues)
   if metier then
     local inconnue -- une recette pas apprise n'arrête pas celles qu'on sait faire
     for _, f in ipairs(liste) do
@@ -301,8 +307,8 @@ function ns.texteBouton(f, e, boite, avis)
     return avis or (f.partie and "Lettre suivante pour " or "Préparer la lettre pour ") .. ns.prenom(f.a.key)
   end
   local per = f.id and math.max(1, f.recette.made_min or 1) or 1
-  local chance, couleur = ns.texteChance(f.recette)
-  chance = chance and ((couleur == "gris" or couleur == "plafond") and " · aucun point" or " · point : " .. chance) or ""
+  local chance, couleur = ns.texteChance(f.recette, f.cle)
+  chance = chance and couleur ~= "tard" and ((couleur == "gris" or couleur == "plafond") and " · aucun point" or " · point : " .. chance) or ""
   return ("%s ×%d%s"):format(f.id and nom(f.id) or f.recette.name or "?", f.fois * per, chance)
 end
 
@@ -441,7 +447,7 @@ local function construireTout(parent) -- hors combat seulement : un bouton sécu
     GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
     GameTooltip:AddLine("Prochaine fabrication du projet", OR[1], OR[2], OR[3])
     GameTooltip:AddLine(ns.texteToutFabriquer(tfF, nil, encours), 1, 1, 1, true)
-    local chance = ns.phraseChance(tfF.recette)
+    local chance = ns.phraseChance(tfF.recette, tfF.cle)
     if chance then GameTooltip:AddLine(chance, 1, 0.82, 0, true) end
     if tfF.etat == "ouvrir" and not encours then GameTooltip:AddLine("Clic : ouvre la fenêtre du métier", 0.6, 0.6, 0.6, true)
     elseif tfF.etat == "apprendre" and not encours then GameTooltip:AddLine("Clic : utilise le patron", 0.6, 0.6, 0.6, true)

@@ -1298,6 +1298,35 @@ do
   Composants.Supprimer(p.id)
   C_TradeSkillUI, C_Item.GetItemCount = nil, getItemCount
 end
+-- Les passe-partout et les éperons (en jeu, 28/12) : les silex en sac couvrent les passe-partout, ils passent avant les silex des
+-- éperons, qui ne s'apprennent qu'à 210 (« à 210 », pas « 100 % »).
+do
+  local FORGE, PIERRE, SILEX = "Forge", 2318, 99241
+  local sacs, connues, getItemCount = { [PIERRE] = 500, [SILEX] = 18 }, ens({ 99251, 99252 }), C_Item.GetItemCount
+  C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+  local function r(nom, objet, level, y, g, id, qty)
+    return { name = nom, output = objet, profession = FORGE, level = level, yellow = y, grey = g, reagents = { { id = id, qty = qty } } }
+  end
+  local recettes = { [99251] = r("Silex", SILEX, 175, 175, 185, PIERRE, 4), [99252] = r("Passe-partout", 99242, 175, 175, 195, SILEX, 1),
+    [99253] = r("Éperons", 99243, 210, 230, 250, SILEX, 3) }
+  local function poser()
+    donnees({ hv = { [PIERRE] = { tiers = { { price = 10, qty = 9999 } } } }, sacs = sacs, recettes = recettes,
+      metiers = { [MOI] = { [FORGE] = { rang = 187, max = 225, connues = connues } } } })
+  end
+  poser()
+  local p = Composants.NouveauProjet({ name = "Silex", lines = { { recette = 99252, fois = 18 }, { recette = 99253, fois = 14 } } })
+  assert(ns.prochaineDuProjet(p, nil).cle == 99252, "les silex en sac couvrent les passe-partout : eux d'abord")
+  sacs[SILEX] = 17
+  poser()
+  assert(ns.prochaineDuProjet(p, nil).cle == 99251, "il en manque un : les silex")
+  assert(ns.texteChance(recettes[99253], 99253) == "à 210" and select(2, ns.chancePoint(recettes[99253], 99253)) == "tard")
+  assert(ns.phraseChance(recettes[99253], 99253) == "Pas encore : s'apprend à Forge 210 (tu es à 187)")
+  connues[99253] = true -- déjà apprise : le jeu a raison contre la réserve
+  poser()
+  assert(ns.texteChance(recettes[99253], 99253) == "100 %")
+  Composants.Supprimer(p.id)
+  C_Item.GetItemCount = getItemCount
+end
 print("Composants : la prochaine fabrication du projet affiché, le bouton d'action OK")
 
 -- Changer de métier le moins possible : une Gourde (Forge) qui demande une boucle en fer (Forge, des barres de fer) et des

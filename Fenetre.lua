@@ -316,7 +316,7 @@ local function newCard()
     if stocked(n) > 0 then GameTooltip:AddLine(("En stock : %d sacs, %d courrier, %d banque, %d autres persos"):format(n.have[1], n.have[2], n.have[3], n.have[4]), 0.35, 0.8, 0.45) end
     if n.made > 0 then
       GameTooltip:AddLine(("À fabriquer : %d — %s ×%d, %s"):format(n.made, n.recipe and n.recipe.name or "?", n.crafts, ns.money(n.madeCost)), 0.95, 0.65, 0.25)
-      local chance = ns.phraseChance(n.recipe)
+      local chance = ns.phraseChance(n.recipe, n.recipeKey)
       if chance then GameTooltip:AddLine(chance, 1, 0.82, 0) end
       if n.who then GameTooltip:AddLine(("Par %s%s"):format(n.who, n.whoKnows and "" or " (a le métier, recette à apprendre)"), 1, 0.82, 0)
       elseif n.who == false then GameTooltip:AddLine("Personne de ta liste n'a ce métier", 0.9, 0.3, 0.3) end
@@ -454,7 +454,7 @@ end
 
 -- Les couleurs de recette du jeu, à l'encre (lisibles sur la carte et sur l'ambre pâle de la case cerclée).
 local CHANCES = { orange = { 0.58, 0.20, 0.04 }, jaune = { lib.Couleur("ambre") }, vert = { lib.Couleur("olive") },
-  gris = { lib.Couleur("taupe") }, plafond = { lib.Couleur("brique") } }
+  gris = { lib.Couleur("taupe") }, plafond = { lib.Couleur("brique") }, tard = { lib.Couleur("taupe") } }
 local headers = {}
 -- Une durée en clair : « 45 s », « 2 min », « 1 h 05 » ; vif (un compte à rebours) : les secondes sous 10 min, « 2 min 40 s ».
 -- ponytail: la même que celle de Maîtrise (Fenetre.lua) ; au socle au troisième usage.
@@ -522,7 +522,7 @@ local function remplirCase(n, c)
   local sign = lectureSeule() and "" or (n.made > 0 and "–") or (t and "+") or ""
   c.toggle:SetText(sign)
   local chance, couleur
-  if n.made > 0 and ns.phase(projet()) == "fabriquer" then chance, couleur = ns.texteChance(n.recipe) end
+  if n.made > 0 and ns.phase(projet()) == "fabriquer" then chance, couleur = ns.texteChance(n.recipe, n.recipeKey) end
   c.chance:SetText(chance or "")
   if chance then c.chance:SetTextColor(unpack(CHANCES[couleur])) end
   c.name:SetPoint("RIGHT", chance and -(c.chance:GetStringWidth() + 14) or -20, 0)
