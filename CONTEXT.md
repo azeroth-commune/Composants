@@ -30,10 +30,17 @@ _Avoid_: transfo (à l'écrit), raffinage, conversion
 Le second projet de passage, unique et toujours là, sous le Brouillon dans la colonne des projets, qui porte ce qu'il rapporte (« +3 po 12 · 2 lignes ») : en Préparer, une Fabrication par transformation rentable des matières des sacs, avec les recettes que le personnage connaît, recalculée à chaque ouverture (une ligne retirée revient). Rentable : vendre le bout de la chaîne (minerai → barre → bronze) rapporte plus que vendre la matière telle quelle, ingrédients en plus comptés au prix d'achat ; sans prix, rien. Lancer en fait un vrai projet et une entrée vide le remplace, comme le Brouillon.
 _Avoid_: projet de transfo, suggestions
 
+**Chance d'un point**:
+La probabilité qu'une fabrication donne un point de métier au personnage connecté, à son niveau du moment (la même que dans
+Maîtrise) : 100 % en orange, puis elle baisse jusqu'à 0 au gris ; 0 aussi quand le métier est à son maximum. Écrite sur chaque
+case à fabriquer et sur le bouton d'action, en Fabriquer ; un métier que le personnage n'a pas n'en a pas.
+_Avoid_: taux, probabilité de skill-up
+
 **Prochaine fabrication** (d'un projet):
 Ce qu'il faut fabriquer maintenant : du bas vers le haut (les barres avant l'armure), en changeant de métier le moins
-possible (toutes les fontes d'affilée, puis la Forge) et, dans un métier, en commençant par la recette qui devient grise le
-plus tôt (le moins de points encore à donner), la première fabrication que les composants des sacs permettent,
+possible (toutes les fontes d'affilée, puis la Forge) et, dans un métier, dans l'ordre qui donne le plus de points : les
+recettes jaunes et vertes d'abord, celle qui devient grise le plus tôt en tête, puis les orange (un point sûr, elles peuvent
+attendre), les grises à la fin ; la première fabrication que les composants des sacs permettent,
 celles du métier dont la fenêtre est ouverte d'abord, faite d'un coup dans la fenêtre de son métier. Avant tout, une recette
 pas apprise dont le patron est dans les sacs : « Apprendre : <recette> », le bouton utilise le patron (elle ne retient donc
 pas en Réunir). En phase Fabriquer, elle

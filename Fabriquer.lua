@@ -15,14 +15,56 @@ local lib = AzerothCommune
 -- Le nom d'un objet sur un bouton : le lien du jeu (sa couleur), sans les crochets.
 local function nom(id) return (ns.itemLabel(id):gsub("%[(.-)%]", "%1")) end
 
+-- La chance qu'une fabrication de cette recette donne un point au personnage connecté (glossaire de Maîtrise, Chance d'un
+-- point) : 1 jusqu'au jaune, puis en ligne droite jusqu'à 0 au gris ; et sa couleur (« orange », « jaune », « vert »,
+-- « gris », ou « plafond » : le métier est à son maximum, plus aucun point avant le rang suivant), son niveau. nil si le
+-- personnage n'a pas ce métier ou si les seuils de la recette ne sont pas connus.
+-- ponytail: la formule de Maîtrise (Route.lua, chance et couleur), recopiée ; au socle au troisième usage.
+function ns.chancePoint(recette)
+  local m = recette and recette.profession and (lib.Metiers() or {})[recette.profession]
+  local s, y, g = m and m.rang, recette and recette.yellow, recette and recette.grey
+  if not (s and y and g) then return nil end
+  if s >= g then return 0, "gris", s end
+  if (m.max or 0) > 0 and s >= m.max then return 0, "plafond", s end
+  if y == 0 or s < y then return 1, "orange", s end
+  return (g - s) / (g - y), s < (y + g) / 2 and "jaune" or "vert", s
+end
+-- « 85 % », nil sans chance connue.
+function ns.texteChance(recette)
+  local p, couleur = ns.chancePoint(recette)
+  return p and ("%d %%"):format(math.floor(p * 100 + 0.5)), couleur
+end
+-- La phrase des bulles : « Un point : 85 % de chance (jaune, Forge 62 ; grise à 90) », ou pourquoi aucun ; nil si inconnue.
+function ns.phraseChance(recette)
+  local texte, couleur = ns.texteChance(recette)
+  if not texte then return nil end
+  local _, _, s = ns.chancePoint(recette)
+  local ou = ("%s %d"):format(recette.profession, s)
+  if couleur == "gris" then return ("Aucun point : recette grise depuis %d (%s)"):format(recette.grey, ou) end
+  if couleur == "plafond" then return ("Aucun point : %s, ton maximum ; apprends le rang suivant chez un maître"):format(ou) end
+  return ("Un point : %s de chance (%s, %s ; grise à %d)"):format(texte, couleur, ou, recette.grey)
+end
+
 -- Ce qu'il reste à fabriquer dans l'arbre d'un projet : { cle (la recette), recette, id (l'objet, nil pour un
 -- enchantement), case (la clé de sa case : un objet peut en avoir deux, une ligne et un composant), fois }, du bas vers le haut (une case vient après les cases fabriquées qu'il lui faut), en changeant de
 -- métier le moins possible : un métier fait d'affilée tout ce qui y est prêt (toutes les fontes, puis la Forge) ; au
--- changement, celui dont la série le finit, sinon la plus longue. Dans un métier, ce qui est prêt et devient gris le plus tôt
--- d'abord : chaque recette donne ses points tant qu'elle en donne, comme dans la route de Maîtrise ; un
--- composant prend le gris de ce qu'il sert, s'il vient plus tôt.
+-- changement, celui dont la série le finit, sinon la plus longue. Dans un métier, l'ordre qui donne le plus de points au
+-- niveau du moment (rangs = { [métier] = niveau }, du connecté) : les jaunes et les vertes d'abord, celle qui devient grise
+-- le plus tôt en tête (leur chance baisse à chaque point) ; puis les orange, qui donnent un point sûr et peuvent attendre ;
+-- puis celles que le niveau ne permet pas encore d'apprendre ; les grises à la fin. Un composant passe avec ce qu'il sert,
+-- s'il vient plus tôt. Métier ou seuils inconnus : par le gris seul.
+-- Mesuré contre l'optimum exact (1500 tirages, 2 ou 3 recettes) : 0,3 % des points perdus, 2 au pire ; par le gris
+-- seul, 0,5 % et 6 au pire.
 -- ponytail: glouton, pas le minimum exact de changements ; assez pour deux ou trois métiers.
-local function aFabriquer(res)
+local function urgence(recette, s)
+  local g, y = recette.grey, recette.yellow
+  if not (g and s) then return g or math.huge end
+  if s >= g then return 3e6 + g end
+  if (recette.level or 0) > s then return 2e6 + g end
+  if y and (y == 0 or s < y) then return 1e6 + g end
+  return g
+end
+local function aFabriquer(res, rangs)
   local out, de = {}, {}
   for i, n in ipairs(res.cases) do
     if n.made > 0 and type(n.recipeKey) == "number" then
@@ -37,9 +79,9 @@ local function aFabriquer(res)
       out[#out + 1] = { cle = r.recipeKey, recette = r.recipe, fois = r.crafts, enfants = enfants }
     end
   end
-  for i, f in ipairs(out) do f.rang, f.gris = i, f.recette.grey or math.huge end
+  for i, f in ipairs(out) do f.rang, f.gris = i, urgence(f.recette, rangs[f.recette.profession]) end
   local change = true
-  while change do -- finit : un gris ne fait que baisser, vers l'un de ceux de la liste
+  while change do -- finit : une urgence ne fait que baisser, vers l'un de ceux de la liste
     change = false
     for _, f in ipairs(out) do
       for _, c in ipairs(f.enfants) do
@@ -172,11 +214,17 @@ function ns.prochaineDuProjet(p, metier)
     local patron = n.made > 0 and n.unknown and n.recipe and mien(n.recipe) and ns.patronEnSac(n.recipe)
     if patron then return { etat = "apprendre", patron = patron, recette = n.recipe, id = n.id, case = n.key, p = p } end
   end
-  local liste = aFabriquer(res)
+  local liste = aFabriquer(res, miens)
   if metier then
+    local inconnue -- une recette pas apprise n'arrête pas celles qu'on sait faire
     for _, f in ipairs(liste) do
-      if f.recette.profession == metier and possible(f) > 0 then f.p = p return etatOuvert(f) end
+      if f.recette.profession == metier and possible(f) > 0 then
+        f.p = p
+        if etatOuvert(f).etat ~= "inconnue" then return f end
+        inconnue = inconnue or f
+      end
     end
+    if inconnue then return inconnue end
   end
   local autre -- la première que les sacs permettent, d'un métier que je n'ai pas
   for _, f in ipairs(liste) do
@@ -235,7 +283,7 @@ function ns.texteToutFabriquer(f, fini, e)
 end
 
 -- Le libellé du bouton d'action : la prochaine fabrication et ce qu'il en reste à faire (« Silex à aiguiser ×7 », en
--- objets), « Ouvre Forge », ou pourquoi rien ; e = la fabrication en cours (« Barre de bronze 2/4… »). La phrase entière
+-- objets) et la chance d'un point (« · point : 85 % »), « Ouvre Forge », ou pourquoi rien ; e = la fabrication en cours (« Barre de bronze 2/4… »). La phrase entière
 -- va dans sa bulle (texteToutFabriquer). La Lettre du projet (#49), au prénom du destinataire : boite = la boîte aux lettres
 -- est ouverte ; avis = ce que la pose de la lettre a à dire (en cours, pièces non jointes), à la place du libellé.
 function ns.texteBouton(f, e, boite, avis)
@@ -253,7 +301,9 @@ function ns.texteBouton(f, e, boite, avis)
     return avis or (f.partie and "Lettre suivante pour " or "Préparer la lettre pour ") .. ns.prenom(f.a.key)
   end
   local per = f.id and math.max(1, f.recette.made_min or 1) or 1
-  return ("%s ×%d"):format(f.id and nom(f.id) or f.recette.name or "?", f.fois * per)
+  local chance, couleur = ns.texteChance(f.recette)
+  chance = chance and ((couleur == "gris" or couleur == "plafond") and " · aucun point" or " · point : " .. chance) or ""
+  return ("%s ×%d%s"):format(f.id and nom(f.id) or f.recette.name or "?", f.fois * per, chance)
 end
 
 local function metierOuvert()
@@ -391,6 +441,8 @@ local function construireTout(parent) -- hors combat seulement : un bouton sécu
     GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
     GameTooltip:AddLine("Prochaine fabrication du projet", OR[1], OR[2], OR[3])
     GameTooltip:AddLine(ns.texteToutFabriquer(tfF, nil, encours), 1, 1, 1, true)
+    local chance = ns.phraseChance(tfF.recette)
+    if chance then GameTooltip:AddLine(chance, 1, 0.82, 0, true) end
     if tfF.etat == "ouvrir" and not encours then GameTooltip:AddLine("Clic : ouvre la fenêtre du métier", 0.6, 0.6, 0.6, true)
     elseif tfF.etat == "apprendre" and not encours then GameTooltip:AddLine("Clic : utilise le patron", 0.6, 0.6, 0.6, true)
     elseif tfF.etat == "lettre" and not encours then
@@ -496,6 +548,7 @@ ev:SetScript("OnEvent", function(_, e, _, _, sort)
   bientot()
 end)
 ns.quandChange(bientot)
+lib.QuandChange("Metiers", bientot) -- un point gagné : les chances et l'ordre suivent
 -- La boîte montrée ou cachée redessine le bouton, quel que soit l'événement que le jeu envoie ; cachée, la pose et son avis tombent.
 if MailFrame and MailFrame.HookScript then
   MailFrame:HookScript("OnShow", bientot)

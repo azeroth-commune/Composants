@@ -116,7 +116,8 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         ProfessionsFrame:Show()
         FireEvent("TRADE_SKILL_SHOW")
         ecouler(1)
-        assertTrue(b:GetText():find(" ×4$") ~= nil, "la barre d'étain, 4 à faire : " .. b:GetText())
+        assertTrue(b:GetText():find(" ×4 · point : 100 %%$") ~= nil, "la barre d'étain, 4 à faire : " .. b:GetText())
+        assertEquals("100 %", barre.chance:GetText(), "la chance d'un point sur la case")
         assertNil(b:GetAttribute("type"), "plus de macro")
         b:Click("LeftButton")
         assertEquals(1, #lance)
@@ -124,7 +125,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         assertTrue(b:GetText():find(" 0/1…$") ~= nil, b:GetText())
         fonte(1)
         ecouler(1)
-        assertTrue(b:GetText():find(" ×4$") ~= nil, "finie (le test ne change pas les sacs) : de nouveau prête, " .. b:GetText())
+        assertTrue(b:GetText():find(" ×4 · point : 100 %%$") ~= nil, "finie (le test ne change pas les sacs) : de nouveau prête, " .. b:GetText())
         -- Clic droit : tout ce que les sacs permettent.
         b:Click("RightButton")
         assertEquals(2, #lance)
@@ -197,7 +198,7 @@ test("le bouton d'action : la prochaine fabrication, une ou tout, sa fenêtre, l
         assertTrue(b:GetText():find(" 0/4…$") ~= nil, b:GetText())
         FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "fonte", 3304)
         ecouler(1)
-        assertTrue(b:GetText():find(" ×4$") ~= nil, "interrompue : de nouveau prête, " .. b:GetText())
+        assertTrue(b:GetText():find(" ×4 · point : 100 %%$") ~= nil, "interrompue : de nouveau prête, " .. b:GetText())
         -- Combat : le bouton quitte l'arbre juste avant le verrou ; rien d'écrit pendant, molette libre ; tout revient à la sortie.
         FireEvent("PLAYER_REGEN_DISABLED")
         combat = true

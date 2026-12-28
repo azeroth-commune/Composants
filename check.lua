@@ -1250,6 +1250,54 @@ do
   Composants.Supprimer(p.id)
   C_Item.GetItemCount = getItemCount
 end
+-- La chance d'un point (100 % en orange, en ligne droite du jaune au gris), l'ordre qui donne le plus de points (jaunes et
+-- vertes par le gris, puis orange, grises à la fin), et une recette pas apprise qui n'arrête pas les autres.
+do
+  local FORGE, MAT = "Forge", 2318
+  local rang, max, connues = 60, 75, ens({ 99221, 99222, 99223 })
+  local sacs, getItemCount = { [MAT] = 50 }, C_Item.GetItemCount
+  C_Item.GetItemCount = function(id) return sacs[id] or 0 end
+  C_TradeSkillUI = { GetRecipeInfo = function(k) return { learned = connues[k] or false } end,
+    GetCraftableCount = function() return 5 end, GetRecipeRequirements = function() return {} end }
+  local function r(nom, objet, level, y, g)
+    return { name = nom, output = objet, profession = FORGE, level = level, yellow = y, grey = g, reagents = { { id = MAT, qty = 1 } } }
+  end
+  local recettes = { [99221] = r("Grise", 99231, 1, 20, 50), [99222] = r("Orange", 99232, 50, 65, 70), [99223] = r("Jaune", 99233, 25, 50, 90) }
+  local function poser()
+    donnees({ hv = { [MAT] = { tiers = { { price = 10, qty = 999 } } } }, sacs = sacs, recettes = recettes,
+      metiers = { [MOI] = { [FORGE] = { rang = rang, max = max, connues = connues } } } })
+  end
+  poser()
+  local p = Composants.NouveauProjet({ name = "Points", lines = { { recette = 99221, fois = 2 }, { recette = 99222, fois = 2 }, { recette = 99223, fois = 2 } } })
+  local function suite() -- l'ordre proposé, chaque recette faite à son tour
+    local out = {}
+    for i = 1, 3 do
+      local f = ns.prochaineDuProjet(p, FORGE)
+      out[i] = f.recette.name
+      p.faites = p.faites or {}
+      p.faites[f.cle] = 2
+    end
+    p.faites = nil
+    return table.concat(out, " ")
+  end
+  assert(suite() == "Jaune Orange Grise", suite())
+  assert(ns.texteChance(recettes[99223]) == "75 %" and select(2, ns.chancePoint(recettes[99223])) == "jaune")
+  assert(ns.chancePoint(recettes[99222]) == 1 and ns.chancePoint(recettes[99221]) == 0)
+  assert(ns.phraseChance(recettes[99223]) == "Un point : 75 % de chance (jaune, Forge 60 ; grise à 90)", ns.phraseChance(recettes[99223]))
+  assert(ns.texteBouton(ns.prochaineDuProjet(p, FORGE)):find(" ×2 · point : 75 %", 1, true), ns.texteBouton(ns.prochaineDuProjet(p, FORGE)))
+  rang = 67 -- l'orange est passée au jaune et devient grise plus tôt : elle prend la tête
+  poser()
+  assert(suite() == "Orange Jaune Grise", suite())
+  connues[99222] = nil -- pas apprise : celles qu'on sait faire d'abord
+  poser()
+  assert(ns.prochaineDuProjet(p, FORGE).cle == 99223, "une recette pas apprise n'arrête pas les autres")
+  rang = 75
+  poser()
+  assert(select(2, ns.chancePoint(recettes[99223])) == "plafond" and ns.chancePoint(recettes[99223]) == 0, "métier au maximum : aucun point")
+  assert(ns.chancePoint({ profession = "Couture", yellow = 1, grey = 2 }) == nil and ns.chancePoint({ profession = FORGE }) == nil, "inconnue : rien de deviné")
+  Composants.Supprimer(p.id)
+  C_TradeSkillUI, C_Item.GetItemCount = nil, getItemCount
+end
 print("Composants : la prochaine fabrication du projet affiché, le bouton d'action OK")
 
 -- Changer de métier le moins possible : une Gourde (Forge) qui demande une boucle en fer (Forge, des barres de fer) et des
